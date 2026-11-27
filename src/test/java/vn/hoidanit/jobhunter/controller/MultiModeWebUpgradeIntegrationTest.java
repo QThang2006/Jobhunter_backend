@@ -303,6 +303,27 @@ class MultiModeWebUpgradeIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.unreadCount", is(0)));
 
+        // 6b. Tạo mã kết nối 6 số dùng 1 lần trên Web & đổi sang JWT trên App Desktop Java
+        String codeJson = mockMvc.perform(post("/api/v1/auth/station-code"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.code", matchesPattern("^[0-9]{6}$")))
+                .andExpect(jsonPath("$.data.expiresInSeconds", is(120)))
+                .andReturn().getResponse().getContentAsString();
+        String issuedCode = objectMapper.readTree(codeJson).at("/data/code").asText();
+
+        mockMvc.perform(post("/api/v1/auth/station-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("code", issuedCode))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.access_token", not(emptyOrNullString())))
+                .andExpect(jsonPath("$.data.user.email", is("superadmin@jobcake.vn")));
+
+        // Dùng lại mã lần 2 phải bị từ chối (One-Time Use)
+        mockMvc.perform(post("/api/v1/auth/station-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("code", issuedCode))))
+                .andExpect(status().isBadRequest());
+
         // 8. Khi Tracker bấm Tắt (TRACKER_STOP) -> Web Admin chuyển trạng thái trackerOnline=false ngay lập tức!
         Map<String, Object> stopPayload = Map.of(
                 "trackerHost", "192.168.1.10",

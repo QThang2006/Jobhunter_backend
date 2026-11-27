@@ -17,7 +17,7 @@ class AuthControllerTests {
     void refreshPersistsAndReturnsSameNewTokenWithCrossSiteCookie() throws Exception {
         UserService users = mock(UserService.class);
         SecurityUtil security = mock(SecurityUtil.class);
-        AuthController controller = new AuthController(users, null, security, null, null, null);
+        AuthController controller = new AuthController(users, null, security, null, null, null, null);
         AuthCookieFactory cookies = new AuthCookieFactory();
         ReflectionTestUtils.setField(cookies, "secure", true);
         ReflectionTestUtils.setField(cookies, "lifetime", 3600L);

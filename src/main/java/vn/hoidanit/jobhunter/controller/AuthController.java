@@ -24,6 +24,7 @@ import vn.hoidanit.jobhunter.domain.response.ResLoginDTO;
 import vn.hoidanit.jobhunter.repository.RoleRepository;
 import vn.hoidanit.jobhunter.service.EmailService;
 import vn.hoidanit.jobhunter.service.RoleService;
+import vn.hoidanit.jobhunter.service.StationAuthCodeService;
 import vn.hoidanit.jobhunter.service.UserService;
 import vn.hoidanit.jobhunter.util.SecurityUtil;
 import vn.hoidanit.jobhunter.util.annotation.ApiMessage;
@@ -40,17 +41,19 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final RoleRepository roleRepository;
     private final EmailService emailService;
+    private final StationAuthCodeService stationAuthCodeService;
 
     @Value("${jwt.refresh-token-validity-in-seconds}")
     private Long refreshTokenExpiration;
 
-    public AuthController(UserService userService, AuthenticationManager authenticationManager, SecurityUtil securityUtil, PasswordEncoder passwordEncoder, RoleRepository roleRepository, EmailService emailService) {
+    public AuthController(UserService userService, AuthenticationManager authenticationManager, SecurityUtil securityUtil, PasswordEncoder passwordEncoder, RoleRepository roleRepository, EmailService emailService, StationAuthCodeService stationAuthCodeService) {
         this.userService = userService;
         this.authenticationManager = authenticationManager;
         this.securityUtil = securityUtil;
         this.passwordEncoder = passwordEncoder;
         this.roleRepository = roleRepository;
         this.emailService = emailService;
+        this.stationAuthCodeService = stationAuthCodeService;
     }
 
     @PostMapping("/auth/login")
@@ -219,6 +222,34 @@ public class AuthController {
     public ResponseEntity<Void> resetPassword(@RequestBody ResetPasswordRequest req) {
         userService.resetPassword(req.getEmail(), req.getOtp(), req.getNewPass());
         return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/auth/station-code")
+    @ApiMessage("Tạo mã kết nối 6 số cho App Xưởng Bánh")
+    public ResponseEntity<StationAuthCodeService.StationCodeResponse> generateStationCode() {
+        return ResponseEntity.ok(stationAuthCodeService.issueCodeForCurrentUser());
+    }
+
+    @PostMapping("/auth/station-login")
+    @ApiMessage("Đăng nhập App Xưởng Bánh bằng mã 6 số")
+    public ResponseEntity<ResLoginDTO> loginWithStationCode(@RequestBody java.util.Map<String, String> body) {
+        String code = body != null ? body.get("code") : null;
+        User user = stationAuthCodeService.consumeCode(code);
+
+        ResLoginDTO res = new ResLoginDTO();
+        ResLoginDTO.UserLogin userLogin = new ResLoginDTO.UserLogin(
+                user.getId(),
+                user.getEmail(),
+                user.getName(),
+                user.getRole()
+        );
+        userLogin.setPhone(user.getPhone());
+        userService.populateCompany(userLogin, user);
+        res.setUser(userLogin);
+
+        String accessToken = securityUtil.createAccessToken(user.getEmail(), res);
+        res.setAccess_token(accessToken);
+        return ResponseEntity.ok(res);
     }
 
 }
