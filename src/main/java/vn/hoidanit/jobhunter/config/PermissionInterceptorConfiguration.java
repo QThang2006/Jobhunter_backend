@@ -16,6 +16,8 @@ public class PermissionInterceptorConfiguration implements WebMvcConfigurer {
                         "/api/v1/resumes/quick-apply", "/api/v1/resumes/by-user",
                         "/api/v1/subscribers", "/api/v1/subscribers/skills",
                         "/api/v1/notifications/**", "/api/v1/shifts/my-shifts",
-                        "/api/v1/users/change-password", "/api/v1/users/me");
+                        "/api/v1/users/change-password", "/api/v1/users/me",
+                        "/api/v1/bakery-network/**", "/api/v1/web-chat/**",
+                        "/api/v1/webrtc/**", "/api/v1/ai/**");
     }
 }

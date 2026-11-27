@@ -47,16 +47,29 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
             String destination = headers.getDestination();
             // These shared topics carry refresh markers only, including role changes for the account UI.
             boolean allowed = Set.of("/topic/jobs", "/topic/companies", "/topic/skills", "/topic/roles", "/topic/permissions").contains(destination);
-            for (String resource : Set.of("users", "resumes", "shifts", "notifications")) {
+            for (String resource : Set.of("users", "resumes", "shifts", "notifications", "web-chat")) {
                 allowed |= ("/topic/" + resource + "/" + user.getId()).equals(destination);
             }
             for (String resource : Set.of("users", "resumes", "shifts")) {
                 allowed |= ("/topic/" + resource).equals(destination)
                         && access.hasPermission(user, "/api/v1/" + resource, "GET");
             }
+            if ("/topic/bakery-mesh".equals(destination)) {
+                allowed |= access.isAdmin(user) || (user.getRole().getPermissions() != null && !user.getRole().getPermissions().isEmpty());
+            }
+            if (destination != null && destination.startsWith("/topic/webrtc/")) {
+                allowed = true;
+            }
             if (!allowed) throw new AccessDeniedException("Subscription not allowed");
         } else if (headers.getCommand() == StompCommand.SEND) {
-            throw new AccessDeniedException("Clients cannot publish server notifications");
+            String destination = headers.getDestination();
+            if (!(headers.getUser() instanceof JwtAuthenticationToken authentication)) {
+                throw new AccessDeniedException("Authentication required");
+            }
+            requireUser(decoder.decode(authentication.getToken().getTokenValue()));
+            if (destination == null || !destination.startsWith("/app/webrtc/")) {
+                throw new AccessDeniedException("Clients cannot publish server notifications");
+            }
         }
         return message;
     }

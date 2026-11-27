@@ -78,7 +78,8 @@ public class SecurityConfiguration {
                 "/api/v1/auth/forgot-password","/api/v1/auth/verify-otp","/api/v1/auth/reset-password",
                 "/oauth2/**", "/login/oauth2/**",  // Google OAuth2 endpoints
                 "/api/v1/resumes/quick-apply",
-                "/api/v1/files"
+                "/api/v1/files",
+                "/api/v1/bakery-network/sync"
         };
         http
                 .csrf(c -> c.disable())
