@@ -178,7 +178,20 @@ class MultiModeWebUpgradeIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(1)));
 
-        // 5. Phòng Phỏng Vấn P2P WebRTC
+        // 5. Lên lịch phỏng vấn Online P2P (thay thế hoàn toàn Google Meet/n8n) & kiểm tra Phòng P2P WebRTC
+        mockMvc.perform(post("/api/v1/email/schedule-interview")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "resumeId", candidateResume.getId(),
+                                "interviewDate", "28/11/2026",
+                                "interviewTime", "09:30",
+                                "interviewType", "ONLINE_P2P",
+                                "note", "Chuẩn bị ảnh các mẫu bánh đã từng làm"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.interviewType", is("ONLINE_P2P")))
+                .andExpect(jsonPath("$.data.meetLink", endsWith("/interview/" + candidateResume.getId())));
+
         mockMvc.perform(get("/api/v1/webrtc/room/" + candidateResume.getId()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.roomId", is("resume-" + candidateResume.getId())))

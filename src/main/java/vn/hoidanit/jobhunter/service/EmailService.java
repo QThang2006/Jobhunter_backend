@@ -1,10 +1,8 @@
 package vn.hoidanit.jobhunter.service;
 
-import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.MailException;
 import org.springframework.mail.MailSender;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -18,12 +16,6 @@ import vn.hoidanit.jobhunter.domain.response.email.EmailValidationResponse;
 import vn.hoidanit.jobhunter.repository.JobRepository;
 
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 
 @Service
 public class EmailService {
@@ -34,9 +26,6 @@ public class EmailService {
 
     @Autowired
     private RestTemplate restTemplate;
-
-    @Value("${n8n.webhook.interview-meet-url}")
-    private String n8nWebhookUrl;
 
     public EmailService(MailSender mailSender, JavaMailSender javaMailSender, SpringTemplateEngine templateEngine, JobRepository jobRepository) {
         this.mailSender = mailSender;
@@ -70,12 +59,12 @@ public class EmailService {
         return false;
     }
 
-    public void sendSimpleEmail(String otp,String email){
+    public void sendSimpleEmail(String otp, String email) {
         SimpleMailMessage msg = new SimpleMailMessage();
         msg.setFrom("quocthangngo2006@gmail.com");
         msg.setTo(email);
         msg.setSubject("otp");
-        msg.setText("otp cua ban la: "+otp);
+        msg.setText("otp cua ban la: " + otp);
         mailSender.send(msg);
     }
 
@@ -97,10 +86,10 @@ public class EmailService {
     }
 
     @Async
-    public void sendEmailFromTemplateSync(String to, String subject, String templateName,String username, Object value) {
+    public void sendEmailFromTemplateSync(String to, String subject, String templateName, String username, Object value) {
         Context context = new Context();
         context.setVariable("name", username);
-        context.setVariable("jobs",value);
+        context.setVariable("jobs", value);
         String content = this.templateEngine.process(templateName, context);
         this.sendEmailSync(to, subject, content, false, true);
     }
@@ -108,12 +97,12 @@ public class EmailService {
     @Async
     public void sendInterviewInvitationEmail(
             String id,
-            String toEmail,           // Email ứng viên
-            String candidateName,     // Tên ứng viên
-            String companyName,       // Tên công ty
-            String jobName,           // Tên vị trí
-            String interviewDate,     // Ngày PV (DD/MM/YYYY)
-            String interviewTime      // Giờ PV (HH:mm)
+            String toEmail,
+            String candidateName,
+            String companyName,
+            String jobName,
+            String interviewDate,
+            String interviewTime
     ) {
         Context context = new Context();
         context.setVariable("detailId", id);
@@ -124,9 +113,62 @@ public class EmailService {
         context.setVariable("interviewTime", interviewTime);
 
         String content = this.templateEngine.process("interview", context);
-
         String subject = "🥐 Thư mời thử việc tại tiệm bánh - " + companyName;
         this.sendEmailSync(toEmail, subject, content, false, true);
+    }
+
+    /**
+     * Gửi email thư mời phỏng vấn trực tuyến kèm link Phòng Phỏng Vấn P2P (WebRTC) nội bộ của JobCake.
+     */
+    @Async
+    public void sendOnlineP2pInterviewInvitationEmail(
+            String toEmail,
+            String candidateName,
+            String companyName,
+            String jobTitle,
+            String interviewDate,
+            String interviewTime,
+            String p2pRoomLink,
+            String note
+    ) {
+        String subject = "🎥 Thư mời phỏng vấn trực tuyến P2P - " + companyName;
+        String safeNote = (note != null && !note.isBlank())
+                ? note
+                : "Trao đổi trực tuyến về kỹ năng làm bánh và sắp xếp ca làm việc.";
+
+        String htmlContent = "<!DOCTYPE html>"
+                + "<html><head><meta charset='utf-8'></head>"
+                + "<body style='font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background-color: #f9fafb; margin: 0; padding: 24px; color: #111827;'>"
+                + "  <div style='max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e5e7eb; padding: 32px 28px; box-shadow: 0 2px 10px rgba(0,0,0,0.04);'>"
+                + "    <div style='text-align: center; padding-bottom: 20px; border-bottom: 1px solid #f3f4f6;'>"
+                + "      <div style='font-size: 28px;'>🎥</div>"
+                + "      <h2 style='font-size: 20px; font-weight: 700; color: #111827; margin: 8px 0 4px;'>Thư Mời Phỏng Vấn Trực Tuyến (P2P WebRTC)</h2>"
+                + "      <p style='font-size: 14px; color: #6b7280; margin: 0;'>Đơn vị tuyển dụng: <strong>" + companyName + "</strong></p>"
+                + "    </div>"
+                + "    <div style='padding-top: 20px; font-size: 14.5px; line-height: 1.6; color: #374151;'>"
+                + "      <p>Xin chào <strong>" + candidateName + "</strong>,</p>"
+                + "      <p>Chúc mừng bạn! Hồ sơ ứng tuyển vị trí <strong>" + jobTitle + "</strong> đã được duyệt vào vòng phỏng vấn trực tuyến ngay trên nền tảng <strong>BakeJobs P2P</strong>:</p>"
+                + "      <div style='background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px 18px; margin: 20px 0;'>"
+                + "        <p style='margin: 4px 0;'>• <strong>Vị trí:</strong> " + jobTitle + "</p>"
+                + "        <p style='margin: 4px 0;'>• <strong>Thời gian:</strong> " + interviewTime + " — Ngày " + interviewDate + "</p>"
+                + "        <p style='margin: 4px 0;'>• <strong>Hình thức:</strong> Phòng Phỏng Vấn Trực Tuyến P2P (WebRTC) trên BakeJobs</p>"
+                + "        <p style='margin: 4px 0;'>• <strong>Ghi chú:</strong> " + safeNote + "</p>"
+                + "      </div>"
+                + "      <div style='text-align: center; margin: 26px 0;'>"
+                + "        <a href='" + p2pRoomLink + "' target='_blank' style='display: inline-block; background-color: #1677ff; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 6px; font-size: 15px; font-weight: 600;'>"
+                + "          🚀 Vào Phòng Phỏng Vấn P2P"
+                + "        </a>"
+                + "        <div style='margin-top: 10px; font-size: 12.5px; color: #6b7280;'>Link phòng họp: <a href='" + p2pRoomLink + "' style='color: #1677ff;'>" + p2pRoomLink + "</a></div>"
+                + "      </div>"
+                + "      <p style='font-size: 13px; color: #6b7280;'>* Lưu ý: Vui lòng đăng nhập tài khoản ứng viên trên BakeJobs trước khi bấm vào phòng họp để xác thực quyền tham gia và chia sẻ ảnh bánh/tài liệu trực tiếp P2P.</p>"
+                + "    </div>"
+                + "    <div style='text-align: center; font-size: 12px; color: #9ca3af; margin-top: 24px; border-top: 1px solid #f3f4f6; padding-top: 16px;'>"
+                + "      © " + java.time.Year.now().getValue() + " " + companyName + " • Nền tảng kết nối việc làm BakeJobs"
+                + "    </div>"
+                + "  </div>"
+                + "</body></html>";
+
+        this.sendEmailSync(toEmail, subject, htmlContent, false, true);
     }
 
     @Async
@@ -206,79 +248,6 @@ public class EmailService {
         this.sendEmailSync(toEmail, subject, htmlContent, false, true);
     }
 
-    /**
-     * Kích hoạt Workflow n8n để tạo lịch Google Meet & tự động gửi mail cho ứng viên
-     */
-    public String triggerN8nInterviewMeet(
-            Long resumeId,
-            String candidateEmail,
-            String candidateName,
-            String companyName,
-            String jobTitle,
-            String interviewDate,
-            String interviewTime,
-            String note
-    ) {
-        try {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("resumeId", resumeId);
-            payload.put("candidateEmail", candidateEmail);
-            payload.put("candidateName", candidateName);
-            payload.put("companyName", companyName);
-            payload.put("jobTitle", jobTitle);
-            payload.put("interviewDate", interviewDate);
-            payload.put("interviewTime", interviewTime);
-            payload.put("note", note != null ? note : "Phỏng vấn trực tuyến qua Google Meet");
-            payload.put("durationMinutes", 45);
-
-            // Tính sẵn startDateTime và endDateTime chuẩn ISO 8601 (+07:00) cho Google Calendar
-            try {
-                String[] dParts = interviewDate.contains("/") ? interviewDate.split("/") : interviewDate.split("-");
-                String day = String.format("%02d", Integer.parseInt(dParts[0].trim()));
-                String month = String.format("%02d", Integer.parseInt(dParts[1].trim()));
-                String year = dParts[2].trim();
-                String[] tParts = interviewTime.split(":");
-                int hour = Integer.parseInt(tParts[0].trim());
-                int minute = Integer.parseInt(tParts[1].trim());
-
-                java.time.LocalDate localDate = java.time.LocalDate.of(Integer.parseInt(year), Integer.parseInt(month), Integer.parseInt(day));
-                java.time.LocalTime localTime = java.time.LocalTime.of(hour, minute);
-                java.time.ZonedDateTime startZoned = java.time.ZonedDateTime.of(localDate, localTime, java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-                java.time.ZonedDateTime endZoned = startZoned.plusMinutes(45);
-
-                String startIso = startZoned.format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME);
-                String endIso = endZoned.format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME);
-
-                payload.put("startDateTime", startIso);
-                payload.put("endDateTime", endIso);
-            } catch (Exception ex) {
-                System.err.println(">>> [DATE PARSE WARN] Khong the parse ISO date: " + ex.getMessage());
-            }
-
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
-
-            System.out.println(">>> [N8N CALL] Dang goi webhook: " + n8nWebhookUrl);
-            ResponseEntity<Map> response = restTemplate.postForEntity(n8nWebhookUrl, entity, Map.class);
-            System.out.println(">>> [N8N RESPONSE] Status: " + response.getStatusCode() + ", Body: " + response.getBody());
-            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                Object meetLink = response.getBody().get("meetLink");
-                if (meetLink != null) {
-                    System.out.println(">>> [N8N SUCCESS] Đã tạo link Google Meet thành công: " + meetLink);
-                    return meetLink.toString();
-                }
-            }
-        } catch (Exception e) {
-            System.err.println(">>> [N8N WEBHOOK ERROR] Lỗi khi gọi webhook n8n: " + e.getMessage());
-            e.printStackTrace();
-        }
-        return null;
-    }
-
-    /**
-     * Gửi email xác nhận nộp hồ sơ ứng tuyển nhanh (từ link rải) kèm thông tin tài khoản nếu mới tạo
-     */
     @Async
     public void sendQuickApplyConfirmationEmail(
             String toEmail,

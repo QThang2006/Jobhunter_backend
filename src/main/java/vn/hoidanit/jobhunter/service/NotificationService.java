@@ -55,7 +55,7 @@ public class NotificationService {
                     title = "Lịch phỏng vấn mới! 📅";
                     body = companyName + " đã xếp lịch phỏng vấn vị trí " + jobName + " vào lúc "
                             + resume.getInterviewTime() + " ngày " + resume.getInterviewDate()
-                            + ("ONLINE_MEET".equalsIgnoreCase(resume.getInterviewType()) ? " (Google Meet)" : " (Tại tiệm)");
+                            + (!"OFFLINE".equalsIgnoreCase(resume.getInterviewType()) ? " (Phòng P2P WebRTC)" : " (Tại tiệm)");
                 } else {
                     title = "Hồ sơ đang được xem xét";
                     body = companyName + " đang trong quá trình xem xét hồ sơ " + jobName + " của bạn.";
