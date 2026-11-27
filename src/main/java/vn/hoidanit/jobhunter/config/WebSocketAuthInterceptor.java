@@ -55,7 +55,7 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
                         && access.hasPermission(user, "/api/v1/" + resource, "GET");
             }
             if ("/topic/bakery-mesh".equals(destination)) {
-                allowed |= access.isAdmin(user) || (user.getRole().getPermissions() != null && !user.getRole().getPermissions().isEmpty());
+                allowed |= access.hasAnyPermission(user);
             }
             if (destination != null && destination.startsWith("/topic/webrtc/")) {
                 allowed = true;

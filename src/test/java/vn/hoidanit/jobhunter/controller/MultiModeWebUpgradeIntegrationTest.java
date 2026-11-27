@@ -22,6 +22,7 @@ import java.util.Map;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
@@ -34,12 +35,14 @@ class MultiModeWebUpgradeIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private UserRepository userRepository;
     @Autowired private RoleRepository roleRepository;
+    @Autowired private PermissionRepository permissionRepository;
     @Autowired private CompanyRepository companyRepository;
     @Autowired private SkillRepository skillRepository;
     @Autowired private JobRepository jobRepository;
     @Autowired private ResumeRepository resumeRepository;
 
     private User adminUser;
+    private User hrUser;
     private User candidateUser;
     private Job bakeryJob;
     private Resume candidateResume;
@@ -53,6 +56,15 @@ class MultiModeWebUpgradeIntegrationTest {
             adminRole.setActive(true);
             adminRole = roleRepository.save(adminRole);
         }
+        Permission getJobsPerm = new Permission("Get jobs", "/api/v1/jobs", "GET", "JOBS");
+        getJobsPerm = permissionRepository.save(getJobsPerm);
+
+        Role hrRole = new Role();
+        hrRole.setName("HR_BAKERY");
+        hrRole.setActive(true);
+        hrRole.setPermissions(List.of(getJobsPerm));
+        hrRole = roleRepository.save(hrRole);
+
         Role userRole = roleRepository.findByName("USER");
         if (userRole == null) {
             userRole = new Role();
@@ -67,12 +79,19 @@ class MultiModeWebUpgradeIntegrationTest {
         bakery = companyRepository.save(bakery);
 
         adminUser = new User();
-        adminUser.setEmail("hr.sweety@jobcake.vn");
-        adminUser.setName("Quản Lý Nhi");
+        adminUser.setEmail("superadmin@jobcake.vn");
+        adminUser.setName("Super Admin");
         adminUser.setPassword("hashed");
         adminUser.setRole(adminRole);
-        adminUser.setCompany(bakery);
         adminUser = userRepository.save(adminUser);
+
+        hrUser = new User();
+        hrUser.setEmail("hr.sweety@jobcake.vn");
+        hrUser.setName("Quản Lý Nhi");
+        hrUser.setPassword("hashed");
+        hrUser.setRole(hrRole);
+        hrUser.setCompany(bakery);
+        hrUser = userRepository.save(hrUser);
 
         candidateUser = new User();
         candidateUser.setEmail("thokem@jobcake.vn");
@@ -113,6 +132,59 @@ class MultiModeWebUpgradeIntegrationTest {
 
     @Test
     @WithMockUser(username = "hr.sweety@jobcake.vn")
+    void nonAdminHrCanFetchJobsByCompanyAndBakeryNetworkWithoutLazyException() throws Exception {
+        mockMvc.perform(get("/api/v1/jobs/by-company?page=1&size=10&sort=updatedAt,desc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.result", hasSize(1)))
+                .andExpect(jsonPath("$.data.result[0].name", is("Thợ Trang Trí Bánh Kem")))
+                .andExpect(jsonPath("$.data.result[0].skills", hasSize(2)));
+
+        mockMvc.perform(get("/api/v1/bakery-network/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.trackerOnline", is(false)));
+
+        // HR không được tự nhắn tin với chính mình
+        mockMvc.perform(post("/api/v1/web-chat/send")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "receiverId", hrUser.getId(),
+                                "content", "Test self chat"
+                        ))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(username = "thokem@jobcake.vn")
+    void candidateResolvesCompanyHrAndCanMarkConversationRead() throws Exception {
+        // Ứng viên tra cứu người phụ trách tin tuyển dụng -> phải ưu tiên HR của tiệm bánh (hr.sweety), KHÔNG phải SUPER_ADMIN
+        mockMvc.perform(get("/api/v1/web-chat/job-recruiter/" + bakeryJob.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userId", is(hrUser.getId().intValue())))
+                .andExpect(jsonPath("$.data.email", is("hr.sweety@jobcake.vn")));
+
+        // Ứng viên đã nộp CV -> danh bạ tự gợi ý HR của tiệm bánh ngay cả khi chưa nhắn tin nào
+        mockMvc.perform(get("/api/v1/web-chat/contacts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].userId", is(hrUser.getId().intValue())));
+
+        // Ứng viên nhắn tin cho HR
+        mockMvc.perform(post("/api/v1/web-chat/send")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "receiverId", hrUser.getId(),
+                                "jobId", bakeryJob.getId(),
+                                "content", "Em muốn hỏi lịch làm việc ca sáng ạ!"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.receiverId", is(hrUser.getId().intValue())));
+
+        mockMvc.perform(put("/api/v1/web-chat/messages/" + hrUser.getId() + "/read"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.unreadCount", is(0)));
+    }
+
+    @Test
+    @WithMockUser(username = "superadmin@jobcake.vn")
     void trackerSync_AdminDirective_AiEval_WebChat_And_WebRtcRoom_AllWorkEndToEnd() throws Exception {
         // 1. Admin xếp hàng lệnh chỉ đạo từ Web xuống xưởng bánh
         mockMvc.perform(post("/api/v1/bakery-network/directive")
@@ -163,7 +235,7 @@ class MultiModeWebUpgradeIntegrationTest {
                 .andExpect(jsonPath("$.data.sharedRecipes", hasSize(1)))
                 .andExpect(jsonPath("$.data.recentLogs", not(empty())));
 
-        // 4. Web Chat Messenger Client-Server giữa HR và Ứng viên
+        // 4. Web Chat Messenger Client-Server giữa Admin/HR và Ứng viên
         mockMvc.perform(post("/api/v1/web-chat/send")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -205,7 +277,8 @@ class MultiModeWebUpgradeIntegrationTest {
 
         // 7. Tra cứu người phụ trách tin tuyển dụng + danh bạ & đếm tin nhắn chưa đọc
         mockMvc.perform(get("/api/v1/web-chat/job-recruiter/" + bakeryJob.getId()))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.email", is("hr.sweety@jobcake.vn")));
         mockMvc.perform(get("/api/v1/web-chat/contacts"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", not(empty())));

@@ -194,12 +194,18 @@ public class JobService {
 
 
 
+    @Transactional(readOnly = true)
     public ResultPaginationDTO fetchAllJobs(Specification<Job> spec, Pageable pageable) {
         // Luôn lọc công việc đang hoạt động (active = true) cho người dùng public/client
         Specification<Job> activeSpec = (root, query, cb) -> cb.isTrue(root.get("active"));
         spec = (spec == null) ? activeSpec : spec.and(activeSpec);
 
         Page<Job> pageJob = jobRepository.findAll(spec, pageable);
+        pageJob.getContent().forEach(job -> {
+            if (job.getSkills() != null) {
+                job.getSkills().size();
+            }
+        });
 
         ResultPaginationDTO rs = new ResultPaginationDTO();
         ResultPaginationDTO.Meta mt = new ResultPaginationDTO.Meta();
@@ -239,6 +245,7 @@ public class JobService {
         return null;
     }
 
+    @Transactional(readOnly = true)
     public ResultPaginationDTO fetchAllJobsForAdmin(Specification<Job> spec, Pageable pageable) {
         access.requireCompany(access.currentUser().getCompany());
         Optional<String> currentUserLogin = SecurityUtil.getCurrentUserLogin();
@@ -261,6 +268,11 @@ public class JobService {
         }
 
         Page<Job> pageJob = jobRepository.findAll(spec, pageable);
+        pageJob.getContent().forEach(job -> {
+            if (job.getSkills() != null) {
+                job.getSkills().size();
+            }
+        });
 
         ResultPaginationDTO rs = new ResultPaginationDTO();
         ResultPaginationDTO.Meta mt = new ResultPaginationDTO.Meta();

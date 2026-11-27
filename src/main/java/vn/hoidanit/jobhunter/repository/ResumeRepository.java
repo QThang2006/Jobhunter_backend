@@ -14,6 +14,7 @@ public interface ResumeRepository extends JpaRepository<Resume,Long>, JpaSpecifi
     Long deleteByIdIn(List<Long> id);
     List<Resume> findByEmailAndJob(String email, Job JobId);
     List<Resume> findByJobIn(List<Job> jobs);
+    List<Resume> findByUserId(Long userId);
 
     @Modifying
     @Transactional

@@ -197,10 +197,7 @@ public class BakeryNetworkService {
 
     private User requireStaffOrAdmin() {
         User user = accessService.currentUser();
-        boolean hasAdminAccess = accessService.isAdmin(user)
-                || (user.getRole() != null && user.getRole().getPermissions() != null
-                    && !user.getRole().getPermissions().isEmpty());
-        if (!hasAdminAccess) {
+        if (!accessService.hasAnyPermission(user)) {
             throw new AccessDeniedException("Chỉ Quản trị viên / Quản lý tiệm bánh mới được truy cập Mạng xưởng bánh");
         }
         return user;

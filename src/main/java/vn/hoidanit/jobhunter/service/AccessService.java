@@ -5,15 +5,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.hoidanit.jobhunter.domain.Company;
 import vn.hoidanit.jobhunter.domain.User;
+import vn.hoidanit.jobhunter.repository.RoleRepository;
 import vn.hoidanit.jobhunter.repository.UserRepository;
 import vn.hoidanit.jobhunter.util.SecurityUtil;
 
 @Service
 public class AccessService {
     private final UserRepository users;
+    private final RoleRepository roles;
 
-    public AccessService(UserRepository users) {
+    public AccessService(UserRepository users, RoleRepository roles) {
         this.users = users;
+        this.roles = roles;
     }
 
     public User currentUser() {
@@ -32,12 +35,22 @@ public class AccessService {
     @Transactional(readOnly = true)
     public boolean hasPermission(User user, String path, String method) {
         if (isAdmin(user)) return true;
-        return user != null && user.getRole() != null && user.getRole().isActive()
-                && user.getRole().getPermissions() != null
-                && user.getRole().getPermissions().stream().anyMatch(p ->
-                    path.equals(p.getApiPath()) && method.equalsIgnoreCase(p.getMethod()));
+        if (user == null || user.getRole() == null || !user.getRole().isActive() || user.getRole().getId() == null) {
+            return false;
+        }
+        return roles.hasPermission(user.getRole().getId(), path, method);
     }
 
+    @Transactional(readOnly = true)
+    public boolean hasAnyPermission(User user) {
+        if (isAdmin(user)) return true;
+        if (user == null || user.getRole() == null || !user.getRole().isActive() || user.getRole().getId() == null) {
+            return false;
+        }
+        return roles.hasAnyPermission(user.getRole().getId());
+    }
+
+    @Transactional(readOnly = true)
     public void requirePermission(String path, String method) {
         if (!hasPermission(currentUser(), path, method)) {
             throw new AccessDeniedException("Ban khong co quyen thuc hien thao tac nay");
