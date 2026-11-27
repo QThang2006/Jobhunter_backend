@@ -275,6 +275,21 @@ class MultiModeWebUpgradeIntegrationTest {
                 .andExpect(jsonPath("$.data.matchScore", greaterThanOrEqualTo(60)))
                 .andExpect(jsonPath("$.data.matchedSkills", hasItem("Kem bơ Hàn Quốc")));
 
+        // 6b. Hồ sơ không liên quan (ví dụ nộp nhầm bài tập tiếng Anh) phải bị chấm điểm thấp (< 35)
+        Resume unrelatedResume = new Resume();
+        unrelatedResume.setEmail("random@jobcake.vn");
+        unrelatedResume.setPhone("0901111111");
+        unrelatedResume.setUrl("https://storage.example.test/resume/2ee1e700-946a-49a4-a971-000000000000-English_Outlines_and_Responses_A2.docx");
+        unrelatedResume.setStatus(ResumeStateEnum.PENDING);
+        unrelatedResume.setUser(candidateUser);
+        unrelatedResume.setJob(bakeryJob);
+        unrelatedResume = resumeRepository.save(unrelatedResume);
+
+        mockMvc.perform(post("/api/v1/ai/evaluate-resume/" + unrelatedResume.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.matchScore", lessThanOrEqualTo(30)))
+                .andExpect(jsonPath("$.data.matchedSkills", empty()));
+
         // 7. Tra cứu người phụ trách tin tuyển dụng + danh bạ & đếm tin nhắn chưa đọc
         mockMvc.perform(get("/api/v1/web-chat/job-recruiter/" + bakeryJob.getId()))
                 .andExpect(status().isOk())
