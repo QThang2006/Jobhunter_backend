@@ -25,6 +25,7 @@ public class SharedRecipeIndex {
     private String stationId;
     private String bakerName;
     private String kitchenZone;
+    private Long companyId;
     private String companyName;
     private Instant updatedAt;
 

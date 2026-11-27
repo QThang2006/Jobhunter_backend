@@ -9,4 +9,8 @@ import java.util.List;
 @Repository
 public interface SharedRecipeIndexRepository extends JpaRepository<SharedRecipeIndex, Long> {
     List<SharedRecipeIndex> findTop100ByOrderByUpdatedAtDesc();
+    List<SharedRecipeIndex> findTop100ByCompanyIdOrderByUpdatedAtDesc(Long companyId);
+    void deleteByCompanyId(Long companyId);
+    void deleteByCompanyIdIsNull();
+    long countByCompanyId(Long companyId);
 }

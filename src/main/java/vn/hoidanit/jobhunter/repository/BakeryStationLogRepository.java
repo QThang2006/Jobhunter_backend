@@ -9,4 +9,5 @@ import java.util.List;
 @Repository
 public interface BakeryStationLogRepository extends JpaRepository<BakeryStationLog, Long> {
     List<BakeryStationLog> findTop50ByOrderByCreatedAtDesc();
+    List<BakeryStationLog> findTop50ByCompanyIdOrderByCreatedAtDesc(Long companyId);
 }

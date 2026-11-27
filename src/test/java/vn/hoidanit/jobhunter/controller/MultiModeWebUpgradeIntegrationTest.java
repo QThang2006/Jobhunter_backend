@@ -152,6 +152,98 @@ class MultiModeWebUpgradeIntegrationTest {
                                 "content", "Test self chat"
                         ))))
                 .andExpect(status().isBadRequest());
+
+        // Kiểm tra cô lập đa tiệm bánh (Multi-Bakery): Tiệm A (hrUser) và Tiệm B không thấy máy/tệp/chỉ đạo của nhau
+        Company bakeryB = new Company();
+        bakeryB.setName("Paris Baguette Da Nang");
+        bakeryB.setAddress("Hải Châu");
+        bakeryB = companyRepository.save(bakeryB);
+
+        // Tracker A (Sweetybynhi) sync 1 máy + 1 công thức
+        Map<String, Object> syncA = Map.of(
+                "trackerHost", "192.168.10.1",
+                "rmiPort", 1099,
+                "eventType", "ONLINE",
+                "eventDetail", "Máy Tiệm A kết nối",
+                "stations", List.of(Map.of(
+                        "stationId", "ST_A1", "bakerName", "Thợ A", "kitchenZone", "Phòng Kem",
+                        "companyId", hrUser.getCompany().getId(), "companyName", "Sweetybynhi Bakery",
+                        "ipAddress", "192.168.10.2", "tcpPort", 8881, "udpPort", 9991, "status", "AVAILABLE", "pingMs", 1
+                )),
+                "recipes", List.of(Map.of(
+                        "fileName", "BiQuyetTiemA.pdf", "fileSize", 1024, "sha256Hash", "hashA",
+                        "ownerStationId", "ST_A1", "ownerName", "Thợ A"
+                ))
+        );
+        // Tracker B (Paris Baguette) sync 1 máy + 1 công thức riêng
+        Map<String, Object> syncB = Map.of(
+                "trackerHost", "192.168.20.1",
+                "rmiPort", 1099,
+                "eventType", "ONLINE",
+                "eventDetail", "Máy Tiệm B kết nối",
+                "stations", List.of(Map.of(
+                        "stationId", "ST_B1", "bakerName", "Thợ B", "kitchenZone", "Bếp Nướng",
+                        "companyId", bakeryB.getId(), "companyName", "Paris Baguette Da Nang",
+                        "ipAddress", "192.168.20.2", "tcpPort", 8881, "udpPort", 9991, "status", "AVAILABLE", "pingMs", 1
+                )),
+                "recipes", List.of(Map.of(
+                        "fileName", "BiQuyetTiemB.pdf", "fileSize", 2048, "sha256Hash", "hashB",
+                        "ownerStationId", "ST_B1", "ownerName", "Thợ B"
+                ))
+        );
+
+        mockMvc.perform(post("/api/v1/bakery-network/sync")
+                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(syncA)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/bakery-network/sync")
+                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(syncB)))
+                .andExpect(status().isOk());
+
+        // HR Tiệm A chỉ thấy đúng máy & công thức của Tiệm A (KHÔNG thấy Tiệm B!)
+        mockMvc.perform(get("/api/v1/bakery-network/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.onlineStations", hasSize(1)))
+                .andExpect(jsonPath("$.data.onlineStations[0].stationId", is("ST_A1")))
+                .andExpect(jsonPath("$.data.sharedRecipes", hasSize(1)))
+                .andExpect(jsonPath("$.data.sharedRecipes[0].fileName", is("BiQuyetTiemA.pdf")));
+
+        // HR Tiệm A phát chỉ đạo -> Tracker B sync lên KHÔNG được nhận lệnh của Tiệm A, chỉ Tracker A mới nhận!
+        mockMvc.perform(post("/api/v1/bakery-network/directive")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("message", "Chỉ đạo riêng Tiệm A"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/bakery-network/sync")
+                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(syncB)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.targetedDirectives", empty()));
+
+        mockMvc.perform(post("/api/v1/bakery-network/sync")
+                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(syncA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.targetedDirectives", hasSize(1)))
+                .andExpect(jsonPath("$.data.targetedDirectives[0].message", containsString("Chỉ đạo riêng Tiệm A")));
+
+        // Dọn trạng thái tracker mock sau test
+        mockMvc.perform(post("/api/v1/bakery-network/sync")
+                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("trackerHost", "192.168.10.1", "rmiPort", 1099, "eventType", "TRACKER_STOP", "eventDetail", "stop", "stations", List.of(), "recipes", List.of()))))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/bakery-network/sync")
+                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("trackerHost", "192.168.20.1", "rmiPort", 1099, "eventType", "TRACKER_STOP", "eventDetail", "stop", "stations", List.of(), "recipes", List.of()))))
+                .andExpect(status().isOk());
     }
 
     @Test

@@ -19,6 +19,8 @@ public class BakeryStationLog {
     private Long id;
 
     private String trackerHost;
+    private Long companyId;
+    private String companyName;
     private String eventType; // TRACKER_START | ONLINE | OFFLINE | SHARE_FILE | TIMEOUT | ADMIN_DIRECTIVE
 
     @Column(columnDefinition = "TEXT")

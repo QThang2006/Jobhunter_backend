@@ -28,13 +28,20 @@ public class BakeryNetworkController {
 
     @GetMapping("/status")
     @ApiMessage("Lấy trạng thái mạng lưới máy trạm xưởng bánh")
-    public ResponseEntity<Map<String, Object>> getStatus() {
-        return ResponseEntity.ok(bakeryNetworkService.getNetworkStatus());
+    public ResponseEntity<Map<String, Object>> getStatus(
+            @RequestParam(value = "companyId", required = false) Long companyId
+    ) {
+        return ResponseEntity.ok(bakeryNetworkService.getNetworkStatus(companyId));
     }
 
     @PostMapping("/directive")
     @ApiMessage("Đã xếp hàng lệnh chỉ đạo gửi xuống loa UDP xưởng bánh")
-    public ResponseEntity<Map<String, Object>> sendDirective(@RequestBody Map<String, String> body) {
-        return ResponseEntity.ok(bakeryNetworkService.queueAdminDirective(body.get("message")));
+    public ResponseEntity<Map<String, Object>> sendDirective(@RequestBody Map<String, Object> body) {
+        String msg = body != null && body.get("message") != null ? body.get("message").toString() : null;
+        Long companyId = null;
+        if (body != null && body.get("companyId") != null && !body.get("companyId").toString().isBlank()) {
+            companyId = Long.parseLong(body.get("companyId").toString());
+        }
+        return ResponseEntity.ok(bakeryNetworkService.queueAdminDirective(msg, companyId));
     }
 }
