@@ -7,12 +7,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import vn.hoidanit.jobhunter.domain.*;
 import vn.hoidanit.jobhunter.repository.*;
+import vn.hoidanit.jobhunter.service.InterviewRoomAccess;
+import vn.hoidanit.jobhunter.service.InterviewRoomAccess.ParticipantRole;
 import vn.hoidanit.jobhunter.util.constant.LevelEnum;
 import vn.hoidanit.jobhunter.util.constant.ResumeStateEnum;
 
@@ -41,6 +45,13 @@ class MultiModeWebUpgradeIntegrationTest {
     @Autowired private JobRepository jobRepository;
     @Autowired private ResumeRepository resumeRepository;
     @Autowired private WebRtcSignalingController webRtcSignalingController;
+
+    private SimpMessageHeaderAccessor signalHeaders(String sessionId, ParticipantRole role) {
+        var headers = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+        headers.setSessionId(sessionId);
+        headers.setHeader(InterviewRoomAccess.PARTICIPANT_ROLE_HEADER, role);
+        return headers;
+    }
 
     private User adminUser;
     private User hrUser;
@@ -366,10 +377,16 @@ class MultiModeWebUpgradeIntegrationTest {
 
         // Kiểm tra khóa cứng tối đa 2 người/phòng P2P WebRTC
         String roomId = "resume-" + candidateResume.getId();
-        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-ready", "senderInstance", "peer-1"), null);
-        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-ready", "senderInstance", "peer-2"), null);
-        // Người thứ 3 bị từ chối, không tăng số người trong phòng
-        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-ready", "senderInstance", "peer-3"), null);
+        var candidateSession = signalHeaders("candidate-session", ParticipantRole.CANDIDATE);
+        var interviewerSession = signalHeaders("interviewer-session", ParticipantRole.INTERVIEWER);
+        var duplicateSession = signalHeaders("duplicate-session", ParticipantRole.CANDIDATE);
+        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-ready", "senderInstance", "peer-1"), candidateSession);
+        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-ready", "senderInstance", "peer-3"), duplicateSession);
+        mockMvc.perform(get("/api/v1/webrtc/room/" + candidateResume.getId()))
+                .andExpect(jsonPath("$.data.activeParticipants", is(1)))
+                .andExpect(jsonPath("$.data.roomFull", is(false)));
+        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-ready", "senderInstance", "peer-2"), interviewerSession);
+        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-leave", "senderInstance", "peer-1"), duplicateSession);
 
         mockMvc.perform(get("/api/v1/webrtc/room/" + candidateResume.getId()))
                 .andExpect(status().isOk())
@@ -377,12 +394,12 @@ class MultiModeWebUpgradeIntegrationTest {
                 .andExpect(jsonPath("$.data.roomFull", is(true)));
 
         // Khi 1 người rời phòng -> slot được giải phóng ngay
-        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-leave", "senderInstance", "peer-2"), null);
+        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-leave", "senderInstance", "peer-2"), interviewerSession);
         mockMvc.perform(get("/api/v1/webrtc/room/" + candidateResume.getId()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.activeParticipants", is(1)))
                 .andExpect(jsonPath("$.data.roomFull", is(false)));
-        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-leave", "senderInstance", "peer-1"), null);
+        webRtcSignalingController.relaySignal(roomId, Map.of("type", "peer-leave", "senderInstance", "peer-1"), candidateSession);
 
         // 6. Tra cứu người phụ trách tin tuyển dụng + danh bạ & đếm tin nhắn chưa đọc
         mockMvc.perform(get("/api/v1/web-chat/job-recruiter/" + bakeryJob.getId()))

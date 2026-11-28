@@ -7,19 +7,19 @@ import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 import vn.hoidanit.jobhunter.domain.Resume;
 import vn.hoidanit.jobhunter.domain.User;
 import vn.hoidanit.jobhunter.repository.ResumeRepository;
 import vn.hoidanit.jobhunter.service.AccessService;
+import vn.hoidanit.jobhunter.service.InterviewRoomAccess;
+import vn.hoidanit.jobhunter.service.InterviewRoomAccess.ParticipantRole;
 import vn.hoidanit.jobhunter.util.annotation.ApiMessage;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Signaling Server cho phỏng vấn Video Call & Gửi tệp trực tiếp P2P trên trình duyệt (WebRTC):
@@ -33,21 +33,30 @@ public class WebRtcSignalingController {
     private static final int MAX_PARTICIPANTS_PER_ROOM = 2;
     private static final Duration PARTICIPANT_TIMEOUT = Duration.ofSeconds(45);
 
-    private record ParticipantSlot(String senderInstance, String simpSessionId, Instant lastSeen) {}
+    private record ParticipantSlot(String senderInstance, String simpSessionId, Instant lastSeen) {
+        boolean matches(String instance, String session) {
+            return senderInstance.equals(instance) && simpSessionId.equals(session);
+        }
+    }
+
+    private enum SignalResult { RELAY, IGNORE, ROOM_FULL }
 
     private final SimpMessagingTemplate messagingTemplate;
     private final ResumeRepository resumeRepository;
     private final AccessService accessService;
+    private final InterviewRoomAccess interviewRooms;
 
-    // roomId -> (senderInstance -> ParticipantSlot)
-    private final Map<String, Map<String, ParticipantSlot>> activeRooms = new ConcurrentHashMap<>();
+    // Synchronize updates, including removal of empty rooms, on activeRooms.
+    private final Map<String, Map<ParticipantRole, ParticipantSlot>> activeRooms = new HashMap<>();
 
     public WebRtcSignalingController(SimpMessagingTemplate messagingTemplate,
                                      ResumeRepository resumeRepository,
-                                     AccessService accessService) {
+                                     AccessService accessService,
+                                     InterviewRoomAccess interviewRooms) {
         this.messagingTemplate = messagingTemplate;
         this.resumeRepository = resumeRepository;
         this.accessService = accessService;
+        this.interviewRooms = interviewRooms;
     }
 
     @GetMapping("/api/v1/webrtc/room/{resumeId}")
@@ -57,19 +66,10 @@ public class WebRtcSignalingController {
         Resume resume = resumeRepository.findById(resumeId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy hồ sơ ứng tuyển #" + resumeId));
 
-        boolean isCandidate = (resume.getUser() != null && Objects.equals(resume.getUser().getId(), currentUser.getId()))
-                || currentUser.getEmail().equalsIgnoreCase(resume.getEmail());
-        boolean isCompanyHr = resume.getJob() != null && resume.getJob().getCompany() != null
-                && currentUser.getCompany() != null
-                && Objects.equals(resume.getJob().getCompany().getId(), currentUser.getCompany().getId())
-                && accessService.hasAnyPermission(currentUser);
-
-        if (!isCandidate && !isCompanyHr && !accessService.isAdmin(currentUser)) {
-            throw new AccessDeniedException("Bạn không có quyền tham gia phòng phỏng vấn của hồ sơ này");
-        }
+        ParticipantRole role = interviewRooms.requireParticipant(resume, currentUser);
 
         String roomId = "resume-" + resume.getId();
-        int activeCount = getActiveParticipantCount(roomId);
+        Map<ParticipantRole, ParticipantSlot> slots = getActiveSlots(roomId);
 
         Map<String, Object> info = new HashMap<>();
         info.put("roomId", roomId);
@@ -81,10 +81,10 @@ public class WebRtcSignalingController {
                 ? resume.getJob().getCompany().getName() : "Sweetybynhi Bakery");
         info.put("interviewDate", resume.getInterviewDate());
         info.put("interviewTime", resume.getInterviewTime());
-        info.put("participantRole", isCandidate ? "CANDIDATE" : "INTERVIEWER");
-        info.put("activeParticipants", activeCount);
+        info.put("participantRole", role.name());
+        info.put("activeParticipants", slots.size());
         info.put("maxParticipants", MAX_PARTICIPANTS_PER_ROOM);
-        info.put("roomFull", activeCount >= MAX_PARTICIPANTS_PER_ROOM);
+        info.put("roomFull", slots.size() >= MAX_PARTICIPANTS_PER_ROOM);
         info.put("iceServers", List.of(
                 Map.of("urls", "stun:stun.l.google.com:19302"),
                 Map.of("urls", "stun:stun1.l.google.com:19302")
@@ -102,52 +102,64 @@ public class WebRtcSignalingController {
                             SimpMessageHeaderAccessor headerAccessor) {
         String type = Objects.toString(signalPayload.get("type"), "");
         String senderInstance = Objects.toString(signalPayload.get("senderInstance"), "");
-        String simpSessionId = headerAccessor != null ? headerAccessor.getSessionId() : null;
-
-        if (senderInstance.isBlank()) {
+        String simpSessionId = headerAccessor.getSessionId();
+        Object rawRole = headerAccessor.getHeader(InterviewRoomAccess.PARTICIPANT_ROLE_HEADER);
+        if (senderInstance.isBlank() || simpSessionId == null || !(rawRole instanceof ParticipantRole role)) {
             return;
         }
 
-        Map<String, ParticipantSlot> room = activeRooms.computeIfAbsent(roomId, k -> new ConcurrentHashMap<>());
-        Instant now = Instant.now();
-
-        synchronized (room) {
-            purgeExpiredLocked(room, now);
-
-            if ("peer-ready".equals(type)) {
-                if (!room.containsKey(senderInstance) && room.size() >= MAX_PARTICIPANTS_PER_ROOM) {
-                    Map<String, Object> rejectPayload = new HashMap<>();
-                    rejectPayload.put("type", "room-full");
-                    rejectPayload.put("targetInstance", senderInstance);
-                    rejectPayload.put("maxParticipants", MAX_PARTICIPANTS_PER_ROOM);
-                    rejectPayload.put("message", "Phòng phỏng vấn 1-1 này hiện đã đủ 2 người tham gia. Vui lòng thử lại khi có một bên rời phòng.");
-                    messagingTemplate.convertAndSend("/topic/webrtc/" + roomId, rejectPayload);
-                    return;
-                }
-                room.put(senderInstance, new ParticipantSlot(senderInstance, simpSessionId, now));
-            } else if ("peer-heartbeat".equals(type)) {
-                if (room.containsKey(senderInstance)) {
-                    room.put(senderInstance, new ParticipantSlot(senderInstance, simpSessionId, now));
-                }
-                return; // heartbeat chỉ dùng giữ slot phía server, không cần broadcast ra client
-            } else if ("peer-leave".equals(type)) {
-                boolean existed = room.remove(senderInstance) != null;
-                if (room.isEmpty()) {
-                    activeRooms.remove(roomId, room);
-                }
-                if (!existed) {
-                    return; // Người thứ 3 bị từ chối rời đi thì không làm ảnh hưởng 2 người đang gọi
-                }
-            } else {
-                // Chỉ cho phép các peer đã được cấp slot trong phòng gửi offer / answer / ice-candidate
-                if (!room.containsKey(senderInstance)) {
-                    return;
-                }
-                room.put(senderInstance, new ParticipantSlot(senderInstance, simpSessionId, now));
-            }
+        SignalResult result = updateSlot(roomId, role, senderInstance, simpSessionId, type);
+        if (result == SignalResult.ROOM_FULL) {
+            messagingTemplate.convertAndSend("/topic/webrtc/" + roomId, Map.of(
+                    "type", "room-full",
+                    "targetInstance", senderInstance,
+                    "maxParticipants", MAX_PARTICIPANTS_PER_ROOM,
+                    "message", "Chỗ dành cho vai trò của bạn đang được sử dụng. Vui lòng thử lại khi chỗ đó được giải phóng."
+            ));
+        } else if (result == SignalResult.RELAY) {
+            messagingTemplate.convertAndSend("/topic/webrtc/" + roomId, signalPayload);
         }
+    }
 
-        messagingTemplate.convertAndSend("/topic/webrtc/" + roomId, signalPayload);
+    private SignalResult updateSlot(String roomId, ParticipantRole role, String instance, String session, String type) {
+        synchronized (activeRooms) {
+            Instant now = Instant.now();
+            Map<ParticipantRole, ParticipantSlot> room = activeRooms.get(roomId);
+            if (room != null) {
+                purgeExpiredLocked(room, now);
+                if (room.isEmpty()) {
+                    activeRooms.remove(roomId);
+                    room = null;
+                }
+            }
+            ParticipantSlot slot = room == null ? null : room.get(role);
+            if ("peer-ready".equals(type)) {
+                if (slot != null && !slot.matches(instance, session)) {
+                    // A different session cannot claim the current slot or reuse its instance.
+                    return slot.senderInstance().equals(instance) ? SignalResult.IGNORE : SignalResult.ROOM_FULL;
+                }
+                if (room != null && room.entrySet().stream().anyMatch(entry -> entry.getKey() != role
+                        && entry.getValue().senderInstance().equals(instance))) {
+                    return SignalResult.IGNORE;
+                }
+                activeRooms.computeIfAbsent(roomId, id -> new EnumMap<>(ParticipantRole.class))
+                        .put(role, new ParticipantSlot(instance, session, now));
+                return SignalResult.RELAY;
+            }
+            if (slot == null || !slot.matches(instance, session)) return SignalResult.IGNORE;
+            return switch (type) {
+                case "peer-leave" -> {
+                    room.remove(role);
+                    if (room.isEmpty()) activeRooms.remove(roomId);
+                    yield SignalResult.RELAY;
+                }
+                case "peer-heartbeat", "offer", "answer", "ice-candidate" -> {
+                    room.put(role, new ParticipantSlot(instance, session, now));
+                    yield "peer-heartbeat".equals(type) ? SignalResult.IGNORE : SignalResult.RELAY;
+                }
+                default -> SignalResult.IGNORE;
+            };
+        }
     }
 
     /**
@@ -158,49 +170,34 @@ public class WebRtcSignalingController {
         String disconnectedSessionId = event.getSessionId();
         if (disconnectedSessionId == null) return;
 
-        for (Map.Entry<String, Map<String, ParticipantSlot>> entry : activeRooms.entrySet()) {
-            String roomId = entry.getKey();
-            Map<String, ParticipantSlot> room = entry.getValue();
-            List<String> removedInstances = new ArrayList<>();
-
-            synchronized (room) {
-                Iterator<Map.Entry<String, ParticipantSlot>> it = room.entrySet().iterator();
-                while (it.hasNext()) {
-                    Map.Entry<String, ParticipantSlot> slotEntry = it.next();
-                    if (Objects.equals(disconnectedSessionId, slotEntry.getValue().simpSessionId())) {
-                        removedInstances.add(slotEntry.getKey());
-                        it.remove();
-                    }
-                }
-                if (room.isEmpty()) {
-                    activeRooms.remove(roomId, room);
-                }
-            }
-
-            for (String instanceId : removedInstances) {
-                Map<String, Object> leaveNotice = Map.of(
-                        "type", "peer-leave",
-                        "senderInstance", instanceId
-                );
-                messagingTemplate.convertAndSend("/topic/webrtc/" + roomId, leaveNotice);
-            }
+        Map<String, List<String>> removed = new HashMap<>();
+        synchronized (activeRooms) {
+            activeRooms.entrySet().removeIf(entry -> {
+                entry.getValue().values().removeIf(slot -> {
+                    if (!disconnectedSessionId.equals(slot.simpSessionId())) return false;
+                    removed.computeIfAbsent(entry.getKey(), id -> new ArrayList<>()).add(slot.senderInstance());
+                    return true;
+                });
+                return entry.getValue().isEmpty();
+            });
         }
+        removed.forEach((room, instances) -> instances.forEach(instance -> messagingTemplate.convertAndSend(
+                "/topic/webrtc/" + room, Map.of("type", "peer-leave", "senderInstance", instance))));
     }
 
-    private int getActiveParticipantCount(String roomId) {
-        Map<String, ParticipantSlot> room = activeRooms.get(roomId);
-        if (room == null) return 0;
-        synchronized (room) {
+    private Map<ParticipantRole, ParticipantSlot> getActiveSlots(String roomId) {
+        synchronized (activeRooms) {
+            Map<ParticipantRole, ParticipantSlot> room = activeRooms.get(roomId);
+            if (room == null) return Map.of();
             purgeExpiredLocked(room, Instant.now());
             if (room.isEmpty()) {
-                activeRooms.remove(roomId, room);
-                return 0;
+                activeRooms.remove(roomId);
             }
-            return room.size();
+            return Map.copyOf(room);
         }
     }
 
-    private void purgeExpiredLocked(Map<String, ParticipantSlot> room, Instant now) {
+    private void purgeExpiredLocked(Map<ParticipantRole, ParticipantSlot> room, Instant now) {
         room.entrySet().removeIf(e -> Duration.between(e.getValue().lastSeen(), now).compareTo(PARTICIPANT_TIMEOUT) > 0);
     }
 }

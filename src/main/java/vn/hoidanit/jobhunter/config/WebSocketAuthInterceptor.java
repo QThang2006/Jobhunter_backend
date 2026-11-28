@@ -15,18 +15,25 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.hoidanit.jobhunter.domain.User;
 import vn.hoidanit.jobhunter.repository.UserRepository;
 import vn.hoidanit.jobhunter.service.AccessService;
+import vn.hoidanit.jobhunter.service.InterviewRoomAccess;
 import java.util.Set;
 
 @Component
 public class WebSocketAuthInterceptor implements ChannelInterceptor {
+    private static final String INTERVIEW_TOPIC = "/topic/webrtc/";
+    private static final String INTERVIEW_APPLICATION = "/app/webrtc/";
+
     private final JwtDecoder decoder;
     private final UserRepository users;
     private final AccessService access;
+    private final InterviewRoomAccess interviewRooms;
 
-    public WebSocketAuthInterceptor(JwtDecoder decoder, UserRepository users, AccessService access) {
+    public WebSocketAuthInterceptor(JwtDecoder decoder, UserRepository users, AccessService access,
+                                    InterviewRoomAccess interviewRooms) {
         this.decoder = decoder;
         this.users = users;
         this.access = access;
+        this.interviewRooms = interviewRooms;
     }
 
     @Override
@@ -45,6 +52,7 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
             Jwt jwt = decoder.decode(authentication.getToken().getTokenValue());
             User user = requireUser(jwt);
             String destination = headers.getDestination();
+            if (destination == null) throw new AccessDeniedException("Subscription not allowed");
             // These shared topics carry refresh markers only, including role changes for the account UI.
             boolean allowed = Set.of("/topic/jobs", "/topic/companies", "/topic/skills", "/topic/roles", "/topic/permissions").contains(destination);
             for (String resource : Set.of("users", "resumes", "shifts", "notifications", "web-chat")) {
@@ -57,7 +65,8 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
             if ("/topic/bakery-mesh".equals(destination)) {
                 allowed |= access.hasAnyPermission(user);
             }
-            if (destination != null && destination.startsWith("/topic/webrtc/")) {
+            if (destination.startsWith(INTERVIEW_TOPIC)) {
+                interviewRooms.requireParticipant(destination.substring(INTERVIEW_TOPIC.length()), user);
                 allowed = true;
             }
             if (!allowed) throw new AccessDeniedException("Subscription not allowed");
@@ -66,10 +75,12 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
             if (!(headers.getUser() instanceof JwtAuthenticationToken authentication)) {
                 throw new AccessDeniedException("Authentication required");
             }
-            requireUser(decoder.decode(authentication.getToken().getTokenValue()));
-            if (destination == null || !destination.startsWith("/app/webrtc/")) {
+            User user = requireUser(decoder.decode(authentication.getToken().getTokenValue()));
+            if (destination == null || !destination.startsWith(INTERVIEW_APPLICATION)) {
                 throw new AccessDeniedException("Clients cannot publish server notifications");
             }
+            var role = interviewRooms.requireParticipant(destination.substring(INTERVIEW_APPLICATION.length()), user);
+            headers.setHeader(InterviewRoomAccess.PARTICIPANT_ROLE_HEADER, role);
         }
         return message;
     }
