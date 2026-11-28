@@ -21,6 +21,9 @@ public interface UserRepository extends JpaRepository<User,Long>, JpaSpecificati
      java.util.Optional<User> lockById(@Param("id") Long id);
 
      User findByEmail(String email);
+     @Modifying
+     @Query("update User u set u.company = :company where u.id = :id and (u.company is null or u.company = :company)")
+     int assignCompanyOnApproval(@Param("id") Long userId, @Param("company") Company company);
      boolean existsByEmail(String email);
      User findByRefreshTokenAndEmail(String refreshToken,String email);
      List<User> findByCompany(Company com);

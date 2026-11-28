@@ -270,7 +270,24 @@ public class ResumeService {
         return   resumeRepository.findByEmailAndJob(email,Job);
     }
 
-    public ResUpdateResumeDTO update(Resume resume) {
+    @Transactional
+    public ResUpdateResumeDTO update(Resume resume, Resume request) {
+        if (request.getStatus() == ResumeStateEnum.APPROVED && resume.getUser() != null
+                && resume.getJob() != null && resume.getJob().getCompany() != null) {
+            Long userId = resume.getUser().getId();
+            if (userRepository.assignCompanyOnApproval(userId, resume.getJob().getCompany()) != 1) {
+                throw new IllegalArgumentException("Ứng viên đang thuộc một tiệm khác. Cần hoàn tất chuyển tiệm trước khi duyệt nhận việc.");
+            }
+            this.simpMessagingTemplate.convertAndSend("/topic/users/" + userId, "REFRESH");
+        }
+        resume.setStatus(request.getStatus());
+        if (request.getStatus() != ResumeStateEnum.APPROVED && request.getStatus() != ResumeStateEnum.REJECTED) {
+            if (request.getInterviewDate() != null) resume.setInterviewDate(request.getInterviewDate());
+            if (request.getInterviewTime() != null) resume.setInterviewTime(request.getInterviewTime());
+            if (request.getInterviewType() != null) resume.setInterviewType(request.getInterviewType());
+            if (request.getNote() != null) resume.setNote(request.getNote());
+            if (request.getMeetLink() != null) resume.setMeetLink(request.getMeetLink());
+        }
         // Khi duyệt nhận việc chính thức (APPROVED):
         // 1. Tự động gán nhân viên vào tiệm bánh
         // 2. Xóa lịch phỏng vấn khỏi lịch tuần (vì đã phỏng vấn xong và trúng tuyển)
@@ -281,15 +298,6 @@ public class ResumeService {
             resume.setMeetLink(null);
             resume.setInterviewType(null);
             resume.setNote(null);
-
-            if (resume.getUser() != null && resume.getJob() != null) {
-                User user = resume.getUser();
-                if (resume.getJob().getCompany() != null) {
-                    user.setCompany(resume.getJob().getCompany());
-                    this.userRepository.save(user);
-                    this.simpMessagingTemplate.convertAndSend("/topic/users/" + user.getId(), "REFRESH");
-                }
-            }
 
             try {
                 String toEmail = resume.getEmail();
@@ -333,6 +341,11 @@ public class ResumeService {
             }
         }
 
+        return saveAndNotify(resume);
+    }
+
+    @Transactional
+    public ResUpdateResumeDTO saveAndNotify(Resume resume) {
         Resume resume1 = resumeRepository.save(resume);
         ResUpdateResumeDTO res = new ResUpdateResumeDTO();
         res.setUpdateAt(resume1.getUpdatedAt());

@@ -83,7 +83,7 @@ public class BakeryNetworkService {
     private final SimpMessagingTemplate messagingTemplate;
     private final AccessService accessService;
 
-    @Value("${app.bakery.tracker-key:jobcake-sweetybynhi-tracker-2026}")
+    @Value("${app.bakery.tracker-key:}")
     private String expectedTrackerKey;
 
     // Phân tách trạng thái theo từng Tracker vật lý (trackerHost:rmiPort)
@@ -105,8 +105,9 @@ public class BakeryNetworkService {
 
     @Transactional
     public Map<String, Object> handleTrackerSync(String trackerKeyHeader, TrackerSyncRequest req) {
-        if (expectedTrackerKey != null && !expectedTrackerKey.isBlank()
-                && !expectedTrackerKey.equals(trackerKeyHeader)) {
+        if (expectedTrackerKey == null || expectedTrackerKey.isBlank() || trackerKeyHeader == null
+                || !java.security.MessageDigest.isEqual(expectedTrackerKey.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        trackerKeyHeader.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
             throw new AccessDeniedException("Invalid X-Tracker-Key");
         }
 

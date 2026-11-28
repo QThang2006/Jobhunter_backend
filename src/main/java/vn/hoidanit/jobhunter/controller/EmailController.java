@@ -105,8 +105,7 @@ public class EmailController {
             );
         }
 
-        resumeRepository.save(resume);
-        resumeService.update(resume);
+        resumeService.saveAndNotify(resume);
 
         return ResponseEntity.ok().body(reqInterview);
     }

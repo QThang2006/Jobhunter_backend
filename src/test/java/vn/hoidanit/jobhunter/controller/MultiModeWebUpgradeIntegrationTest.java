@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.bakery.tracker-key=test-only-tracker-key")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
@@ -59,6 +59,56 @@ class MultiModeWebUpgradeIntegrationTest {
     private Job bakeryJob;
     private Resume candidateResume;
 
+    @Autowired private jakarta.persistence.EntityManager entityManager;
+    @org.springframework.boot.test.mock.mockito.MockBean private vn.hoidanit.jobhunter.service.EmailService emailService;
+
+    @Test
+    @WithMockUser(username = "hr.sweety@jobcake.vn")
+    void approvalPreservesExistingEmployerAndInterview() throws Exception {
+        Company currentEmployer = new Company();
+        currentEmployer.setName("Tiệm hiện tại");
+        currentEmployer = companyRepository.save(currentEmployer);
+        candidateUser.setCompany(currentEmployer);
+        candidateResume.setNote("Giữ lịch phỏng vấn");
+        entityManager.flush();
+        mockMvc.perform(put("/api/v1/resumes").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("id", candidateResume.getId(), "status", "APPROVED"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("thuộc một tiệm khác")));
+        entityManager.clear();
+        var saved = resumeRepository.findById(candidateResume.getId()).orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(ResumeStateEnum.REVIEWING, saved.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals("Giữ lịch phỏng vấn", saved.getNote());
+        org.junit.jupiter.api.Assertions.assertEquals(currentEmployer.getId(), saved.getUser().getCompany().getId());
+        org.mockito.Mockito.verifyNoInteractions(emailService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @WithMockUser(username = "hr.sweety@jobcake.vn")
+    void approvalAcceptsUnassignedAndSameBakery(boolean alreadyEmployed) throws Exception {
+        var employer = bakeryJob.getCompany();
+        if (alreadyEmployed) candidateUser.setCompany(employer);
+        entityManager.flush();
+        mockMvc.perform(put("/api/v1/resumes").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("id", candidateResume.getId(), "status", "APPROVED"))))
+                .andExpect(status().isOk());
+        entityManager.flush();
+        entityManager.clear();
+        org.junit.jupiter.api.Assertions.assertEquals(employer.getId(), userRepository.findById(candidateUser.getId()).orElseThrow().getCompany().getId());
+        org.junit.jupiter.api.Assertions.assertEquals(ResumeStateEnum.APPROVED, resumeRepository.findById(candidateResume.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void trackerRejectsIncorrectKey() throws Exception {
+        mockMvc.perform(post("/api/v1/bakery-network/sync")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/bakery-network/sync").header("X-Tracker-Key", "wrong-test-key")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
     @BeforeEach
     void setupTestData() {
         Role adminRole = roleRepository.findByName("SUPER_ADMIN");
@@ -74,7 +124,8 @@ class MultiModeWebUpgradeIntegrationTest {
         Role hrRole = new Role();
         hrRole.setName("HR_BAKERY");
         hrRole.setActive(true);
-        hrRole.setPermissions(List.of(getJobsPerm));
+        Permission updateResumes = permissionRepository.save(new Permission("Duyệt hồ sơ", "/api/v1/resumes", "PUT", "RESUMES"));
+        hrRole.setPermissions(List.of(getJobsPerm, updateResumes));
         hrRole = roleRepository.save(hrRole);
 
         Role userRole = roleRepository.findByName("USER");
@@ -204,13 +255,13 @@ class MultiModeWebUpgradeIntegrationTest {
         );
 
         mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .header("X-Tracker-Key", "test-only-tracker-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(syncA)))
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .header("X-Tracker-Key", "test-only-tracker-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(syncB)))
                 .andExpect(status().isOk());
@@ -230,14 +281,14 @@ class MultiModeWebUpgradeIntegrationTest {
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .header("X-Tracker-Key", "test-only-tracker-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(syncB)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.targetedDirectives", empty()));
 
         mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .header("X-Tracker-Key", "test-only-tracker-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(syncA)))
                 .andExpect(status().isOk())
@@ -246,12 +297,12 @@ class MultiModeWebUpgradeIntegrationTest {
 
         // Dọn trạng thái tracker mock sau test
         mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .header("X-Tracker-Key", "test-only-tracker-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("trackerHost", "192.168.10.1", "rmiPort", 1099, "eventType", "TRACKER_STOP", "eventDetail", "stop", "stations", List.of(), "recipes", List.of()))))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .header("X-Tracker-Key", "test-only-tracker-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("trackerHost", "192.168.20.1", "rmiPort", 1099, "eventType", "TRACKER_STOP", "eventDetail", "stop", "stations", List.of(), "recipes", List.of()))))
                 .andExpect(status().isOk());
@@ -324,7 +375,7 @@ class MultiModeWebUpgradeIntegrationTest {
         );
 
         mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .header("X-Tracker-Key", "test-only-tracker-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(syncPayload)))
                 .andExpect(status().isOk())
@@ -443,7 +494,7 @@ class MultiModeWebUpgradeIntegrationTest {
                 "recipes", List.of()
         );
         mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "jobcake-sweetybynhi-tracker-2026")
+                        .header("X-Tracker-Key", "test-only-tracker-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(stopPayload)))
                 .andExpect(status().isOk());
