@@ -83,7 +83,7 @@ public class BakeryNetworkService {
     private final SimpMessagingTemplate messagingTemplate;
     private final AccessService accessService;
 
-    @Value("${app.bakery.tracker-key:}")
+    @Value("${app.bakery.tracker-key:jobcake-sweetybynhi-tracker-2026}")
     private String expectedTrackerKey;
 
     // Phân tách trạng thái theo từng Tracker vật lý (trackerHost:rmiPort)
