@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = "app.bakery.tracker-key=test-only-tracker-key")
+@SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
@@ -97,16 +97,6 @@ class MultiModeWebUpgradeIntegrationTest {
         entityManager.clear();
         org.junit.jupiter.api.Assertions.assertEquals(employer.getId(), userRepository.findById(candidateUser.getId()).orElseThrow().getCompany().getId());
         org.junit.jupiter.api.Assertions.assertEquals(ResumeStateEnum.APPROVED, resumeRepository.findById(candidateResume.getId()).orElseThrow().getStatus());
-    }
-
-    @Test
-    void trackerRejectsIncorrectKey() throws Exception {
-        mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(post("/api/v1/bakery-network/sync").header("X-Tracker-Key", "wrong-test-key")
-                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isForbidden());
     }
 
     @BeforeEach
@@ -195,16 +185,12 @@ class MultiModeWebUpgradeIntegrationTest {
 
     @Test
     @WithMockUser(username = "hr.sweety@jobcake.vn")
-    void nonAdminHrCanFetchJobsByCompanyAndBakeryNetworkWithoutLazyException() throws Exception {
+    void nonAdminHrCanFetchJobsByCompanyWithoutLazyException() throws Exception {
         mockMvc.perform(get("/api/v1/jobs/by-company?page=1&size=10&sort=updatedAt,desc"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.result", hasSize(1)))
                 .andExpect(jsonPath("$.data.result[0].name", is("Thợ Trang Trí Bánh Kem")))
                 .andExpect(jsonPath("$.data.result[0].skills", hasSize(2)));
-
-        mockMvc.perform(get("/api/v1/bakery-network/status"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.trackerOnline", is(false)));
 
         // HR không được tự nhắn tin với chính mình
         mockMvc.perform(post("/api/v1/web-chat/send")
@@ -214,98 +200,6 @@ class MultiModeWebUpgradeIntegrationTest {
                                 "content", "Test self chat"
                         ))))
                 .andExpect(status().isBadRequest());
-
-        // Kiểm tra cô lập đa tiệm bánh (Multi-Bakery): Tiệm A (hrUser) và Tiệm B không thấy máy/tệp/chỉ đạo của nhau
-        Company bakeryB = new Company();
-        bakeryB.setName("Paris Baguette Da Nang");
-        bakeryB.setAddress("Hải Châu");
-        bakeryB = companyRepository.save(bakeryB);
-
-        // Tracker A (Sweetybynhi) sync 1 máy + 1 công thức
-        Map<String, Object> syncA = Map.of(
-                "trackerHost", "192.168.10.1",
-                "rmiPort", 1099,
-                "eventType", "ONLINE",
-                "eventDetail", "Máy Tiệm A kết nối",
-                "stations", List.of(Map.of(
-                        "stationId", "ST_A1", "bakerName", "Thợ A", "kitchenZone", "Phòng Kem",
-                        "companyId", hrUser.getCompany().getId(), "companyName", "Sweetybynhi Bakery",
-                        "ipAddress", "192.168.10.2", "tcpPort", 8881, "udpPort", 9991, "status", "AVAILABLE", "pingMs", 1
-                )),
-                "recipes", List.of(Map.of(
-                        "fileName", "BiQuyetTiemA.pdf", "fileSize", 1024, "sha256Hash", "hashA",
-                        "ownerStationId", "ST_A1", "ownerName", "Thợ A"
-                ))
-        );
-        // Tracker B (Paris Baguette) sync 1 máy + 1 công thức riêng
-        Map<String, Object> syncB = Map.of(
-                "trackerHost", "192.168.20.1",
-                "rmiPort", 1099,
-                "eventType", "ONLINE",
-                "eventDetail", "Máy Tiệm B kết nối",
-                "stations", List.of(Map.of(
-                        "stationId", "ST_B1", "bakerName", "Thợ B", "kitchenZone", "Bếp Nướng",
-                        "companyId", bakeryB.getId(), "companyName", "Paris Baguette Da Nang",
-                        "ipAddress", "192.168.20.2", "tcpPort", 8881, "udpPort", 9991, "status", "AVAILABLE", "pingMs", 1
-                )),
-                "recipes", List.of(Map.of(
-                        "fileName", "BiQuyetTiemB.pdf", "fileSize", 2048, "sha256Hash", "hashB",
-                        "ownerStationId", "ST_B1", "ownerName", "Thợ B"
-                ))
-        );
-
-        mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "test-only-tracker-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(syncA)))
-                .andExpect(status().isOk());
-
-        mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "test-only-tracker-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(syncB)))
-                .andExpect(status().isOk());
-
-        // HR Tiệm A chỉ thấy đúng máy & công thức của Tiệm A (KHÔNG thấy Tiệm B!)
-        mockMvc.perform(get("/api/v1/bakery-network/status"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.onlineStations", hasSize(1)))
-                .andExpect(jsonPath("$.data.onlineStations[0].stationId", is("ST_A1")))
-                .andExpect(jsonPath("$.data.sharedRecipes", hasSize(1)))
-                .andExpect(jsonPath("$.data.sharedRecipes[0].fileName", is("BiQuyetTiemA.pdf")));
-
-        // HR Tiệm A phát chỉ đạo -> Tracker B sync lên KHÔNG được nhận lệnh của Tiệm A, chỉ Tracker A mới nhận!
-        mockMvc.perform(post("/api/v1/bakery-network/directive")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("message", "Chỉ đạo riêng Tiệm A"))))
-                .andExpect(status().isOk());
-
-        mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "test-only-tracker-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(syncB)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.targetedDirectives", empty()));
-
-        mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "test-only-tracker-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(syncA)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.targetedDirectives", hasSize(1)))
-                .andExpect(jsonPath("$.data.targetedDirectives[0].message", containsString("Chỉ đạo riêng Tiệm A")));
-
-        // Dọn trạng thái tracker mock sau test
-        mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "test-only-tracker-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("trackerHost", "192.168.10.1", "rmiPort", 1099, "eventType", "TRACKER_STOP", "eventDetail", "stop", "stations", List.of(), "recipes", List.of()))))
-                .andExpect(status().isOk());
-        mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "test-only-tracker-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("trackerHost", "192.168.20.1", "rmiPort", 1099, "eventType", "TRACKER_STOP", "eventDetail", "stop", "stations", List.of(), "recipes", List.of()))))
-                .andExpect(status().isOk());
     }
 
     @Test
@@ -340,57 +234,8 @@ class MultiModeWebUpgradeIntegrationTest {
 
     @Test
     @WithMockUser(username = "superadmin@jobcake.vn")
-    void trackerSync_AdminDirective_AiEval_WebChat_And_WebRtcRoom_AllWorkEndToEnd() throws Exception {
-        // 1. Admin xếp hàng lệnh chỉ đạo từ Web xuống xưởng bánh
-        mockMvc.perform(post("/api/v1/bakery-network/directive")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("message", "Ưu tiên đơn bánh cưới #108"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.queued", is(true)));
-
-        // 2. RMI Tracker tại xưởng bánh đồng bộ HTTP POST lên Backend & nhận về lệnh chỉ đạo vừa gửi!
-        Map<String, Object> syncPayload = Map.of(
-                "trackerHost", "192.168.1.10",
-                "rmiPort", 1099,
-                "eventType", "ONLINE",
-                "eventDetail", "Máy trạm Phòng Kem kết nối RMI",
-                "stations", List.of(Map.of(
-                        "stationId", "STATION_1",
-                        "bakerName", "Thu Ngân Lan",
-                        "kitchenZone", "Quầy Thu Ngân",
-                        "companyName", "Sweetybynhi",
-                        "ipAddress", "192.168.1.11",
-                        "tcpPort", 8881,
-                        "udpPort", 9991,
-                        "status", "AVAILABLE",
-                        "pingMs", 2
-                )),
-                "recipes", List.of(Map.of(
-                        "fileName", "CongThucKemBap.pdf",
-                        "fileSize", 204800,
-                        "sha256Hash", "abcdef1234567890abcdef1234567890",
-                        "ownerStationId", "STATION_1",
-                        "ownerName", "Thu Ngân Lan"
-                ))
-        );
-
-        mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "test-only-tracker-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(syncPayload)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pendingDirectives", hasSize(1)))
-                .andExpect(jsonPath("$.data.pendingDirectives[0]", containsString("Ưu tiên đơn bánh cưới #108")));
-
-        // 3. Web Admin kiểm tra trạng thái mạng xưởng bánh (Online Stations + PostgreSQL Recipe Index + Logs)
-        mockMvc.perform(get("/api/v1/bakery-network/status"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.trackerOnline", is(true)))
-                .andExpect(jsonPath("$.data.onlineStations", hasSize(1)))
-                .andExpect(jsonPath("$.data.sharedRecipes", hasSize(1)))
-                .andExpect(jsonPath("$.data.recentLogs", not(empty())));
-
-        // 4. Web Chat Messenger Client-Server giữa Admin/HR và Ứng viên
+    void webChat_And_WebRtcRoom_AllWorkEndToEnd() throws Exception {
+        // 1. Web Chat Messenger Client-Server giữa Admin/HR và Ứng viên
         mockMvc.perform(post("/api/v1/web-chat/send")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -462,46 +307,5 @@ class MultiModeWebUpgradeIntegrationTest {
         mockMvc.perform(get("/api/v1/web-chat/unread-count"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.unreadCount", is(0)));
-
-        // 6b. Tạo mã kết nối 6 số dùng 1 lần trên Web & đổi sang JWT trên App Desktop Java
-        String codeJson = mockMvc.perform(post("/api/v1/auth/station-code"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.code", matchesPattern("^[0-9]{6}$")))
-                .andExpect(jsonPath("$.data.expiresInSeconds", is(120)))
-                .andReturn().getResponse().getContentAsString();
-        String issuedCode = objectMapper.readTree(codeJson).at("/data/code").asText();
-
-        mockMvc.perform(post("/api/v1/auth/station-login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("code", issuedCode))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.access_token", not(emptyOrNullString())))
-                .andExpect(jsonPath("$.data.user.email", is("superadmin@jobcake.vn")));
-
-        // Dùng lại mã lần 2 phải bị từ chối (One-Time Use)
-        mockMvc.perform(post("/api/v1/auth/station-login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("code", issuedCode))))
-                .andExpect(status().isBadRequest());
-
-        // 8. Khi Tracker bấm Tắt (TRACKER_STOP) -> Web Admin chuyển trạng thái trackerOnline=false ngay lập tức!
-        Map<String, Object> stopPayload = Map.of(
-                "trackerHost", "192.168.1.10",
-                "rmiPort", 1099,
-                "eventType", "TRACKER_STOP",
-                "eventDetail", "Tracker dừng để test P2P Thuần",
-                "stations", List.of(),
-                "recipes", List.of()
-        );
-        mockMvc.perform(post("/api/v1/bakery-network/sync")
-                        .header("X-Tracker-Key", "test-only-tracker-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(stopPayload)))
-                .andExpect(status().isOk());
-
-        mockMvc.perform(get("/api/v1/bakery-network/status"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.trackerOnline", is(false)))
-                .andExpect(jsonPath("$.data.onlineStations", empty()));
     }
 }
