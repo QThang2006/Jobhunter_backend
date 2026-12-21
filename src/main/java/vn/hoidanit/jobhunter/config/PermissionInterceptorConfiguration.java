@@ -14,6 +14,8 @@ public class PermissionInterceptorConfiguration implements WebMvcConfigurer {
         registry.addInterceptor(interceptor).addPathPatterns("/api/v1/**")
                 .excludePathPatterns("/api/v1/auth/**", "/api/v1/files",
                         "/api/v1/resumes/quick-apply", "/api/v1/resumes/by-user",
+                        "/api/v1/resumes/*/accept-offer", "/api/v1/resumes/*/decline-offer",
+                        "/api/v1/employment/**",
                         "/api/v1/subscribers", "/api/v1/subscribers/skills",
                         "/api/v1/notifications/**", "/api/v1/shifts/my-shifts",
                         "/api/v1/users/change-password", "/api/v1/users/me",

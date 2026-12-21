@@ -33,6 +33,7 @@ public class ResFetchResumeDTO {
     private String UpdatedBy;
 
     private String companyName;
+    private String candidateCompanyName;
     private UserResume user;
     private JobResume job;
 

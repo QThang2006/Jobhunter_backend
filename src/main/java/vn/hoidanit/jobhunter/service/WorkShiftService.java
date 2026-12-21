@@ -298,7 +298,19 @@ public class WorkShiftService {
     }
 
     public ResultPaginationDTO fetchMyShifts(User user, Pageable pageable) {
-        Page<WorkShift> pageShift = this.workShiftRepository.findByUserOrderByShiftDateDescStartTimeAsc(user, pageable);
+        if (user == null || user.getCompany() == null) {
+            ResultPaginationDTO empty = new ResultPaginationDTO();
+            ResultPaginationDTO.Meta mt = new ResultPaginationDTO.Meta();
+            mt.setPage(pageable.getPageNumber() + 1);
+            mt.setPageSize(pageable.getPageSize());
+            mt.setPages(0);
+            mt.setTotal(0);
+            empty.setMeta(mt);
+            empty.setResult(List.of());
+            return empty;
+        }
+        Page<WorkShift> pageShift = this.workShiftRepository
+                .findByUserAndCompanyOrderByShiftDateDescStartTimeAsc(user, user.getCompany(), pageable);
         ResultPaginationDTO rs = new ResultPaginationDTO();
         ResultPaginationDTO.Meta mt = new ResultPaginationDTO.Meta();
         mt.setPage(pageShift.getNumber() + 1);

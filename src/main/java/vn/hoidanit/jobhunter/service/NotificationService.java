@@ -41,6 +41,11 @@ public class NotificationService {
                 ? resume.getJob().getCompany().getName() : "công ty";
 
         switch (status) {
+            case OFFERED:
+                title = "Bạn nhận được Offer mới! 🎁";
+                body = companyName + " đã gửi đề nghị nhận việc (Offer) cho vị trí " + jobName
+                        + ". Vào mục CV của tôi để chấp nhận hoặc từ chối.";
+                break;
             case APPROVED:
                 title = "Hồ sơ được chấp nhận! 🎉";
                 body = companyName + " đã chấp nhận đơn ứng tuyển " + jobName + " của bạn. Chúc mừng!";
@@ -78,6 +83,23 @@ public class NotificationService {
 
         messagingTemplate.convertAndSend(
                 "/topic/notifications/" + user.getId(),
+                "NEW_NOTIFICATION"
+        );
+    }
+
+    public void createSystemNotification(User recipient, ResumeStateEnum status, String title, String body, Resume resume) {
+        if (recipient == null || recipient.getId() == null) return;
+        Notification notification = new Notification();
+        notification.setTitle(title);
+        notification.setBody(body);
+        notification.setStatus(status);
+        notification.setRead(false);
+        notification.setUser(recipient);
+        notification.setResume(resume);
+        notificationRepository.save(notification);
+
+        messagingTemplate.convertAndSend(
+                "/topic/notifications/" + recipient.getId(),
                 "NEW_NOTIFICATION"
         );
     }

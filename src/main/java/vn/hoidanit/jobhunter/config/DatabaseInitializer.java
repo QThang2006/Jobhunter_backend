@@ -26,6 +26,9 @@ public class DatabaseInitializer implements CommandLineRunner {
     private final vn.hoidanit.jobhunter.repository.ResumeRepository resumeRepository;
     private final PasswordEncoder passwordEncoder;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private javax.sql.DataSource dataSource;
+
     public DatabaseInitializer(
             PermissionRepository permissionRepository,
             RoleRepository roleRepository,
@@ -43,6 +46,7 @@ public class DatabaseInitializer implements CommandLineRunner {
     @Transactional
     public void run(String... args) throws Exception {
         System.out.println(">>> START INIT DATABASE");
+        ensurePostgresResumeStatusConstraints();
         try {
             // Tự động giải phóng hoàn toàn lịch phỏng vấn cho các hồ sơ đã APPROVED hoặc REJECTED
             this.resumeRepository.cleanInterviewSchedulesForApprovedAndRejected();
@@ -179,6 +183,26 @@ public class DatabaseInitializer implements CommandLineRunner {
             System.out.println(">>> SKIP INIT DATABASE ~ ALREADY HAVE DATA...");
         } else
             System.out.println(">>> END INIT DATABASE");
+    }
+
+    private void ensurePostgresResumeStatusConstraints() {
+        if (dataSource == null) return;
+        try (java.sql.Connection conn = dataSource.getConnection()) {
+            String product = conn.getMetaData().getDatabaseProductName();
+            if (product == null || !product.toLowerCase().contains("postgresql")) return;
+            try (java.sql.Statement st = conn.createStatement()) {
+                String[] tables = {"resumes", "notifications"};
+                for (String table : tables) {
+                    String constraint = table + "_status_check";
+                    st.execute("ALTER TABLE " + table + " DROP CONSTRAINT IF EXISTS " + constraint);
+                    st.execute("ALTER TABLE " + table + " ADD CONSTRAINT " + constraint
+                            + " CHECK (status IS NULL OR status IN ('PENDING','REVIEWING','OFFERED','APPROVED','REJECTED'))");
+                }
+            }
+            System.out.println(">>> UPDATED POSTGRES STATUS CHECK CONSTRAINTS (OFFERED ENABLED)");
+        } catch (Exception ex) {
+            System.err.println(">>> [DB CONSTRAINT CHECK WARNING] " + ex.getMessage());
+        }
     }
 
 }

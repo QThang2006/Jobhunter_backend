@@ -74,7 +74,7 @@ class MultiModeWebUpgradeIntegrationTest {
         mockMvc.perform(put("/api/v1/resumes").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("id", candidateResume.getId(), "status", "APPROVED"))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", containsString("thuộc một tiệm khác")));
+                .andExpect(jsonPath("$.message", containsString("OFFERED")));
         entityManager.clear();
         var saved = resumeRepository.findById(candidateResume.getId()).orElseThrow();
         org.junit.jupiter.api.Assertions.assertEquals(ResumeStateEnum.REVIEWING, saved.getStatus());
@@ -86,12 +86,19 @@ class MultiModeWebUpgradeIntegrationTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     @WithMockUser(username = "hr.sweety@jobcake.vn")
-    void approvalAcceptsUnassignedAndSameBakery(boolean alreadyEmployed) throws Exception {
+    void directApprovalIsBlocked_andOfferAcceptedAssignsCompany(boolean alreadyEmployed) throws Exception {
         var employer = bakeryJob.getCompany();
         if (alreadyEmployed) candidateUser.setCompany(employer);
         entityManager.flush();
         mockMvc.perform(put("/api/v1/resumes").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("id", candidateResume.getId(), "status", "APPROVED"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("OFFERED")));
+        mockMvc.perform(put("/api/v1/resumes").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("id", candidateResume.getId(), "status", "OFFERED", "note", "Mức lương 12tr"))))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/resumes/" + candidateResume.getId() + "/accept-offer")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(candidateUser.getEmail())))
                 .andExpect(status().isOk());
         entityManager.flush();
         entityManager.clear();

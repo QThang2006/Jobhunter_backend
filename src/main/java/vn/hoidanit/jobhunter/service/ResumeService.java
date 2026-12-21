@@ -44,6 +44,9 @@ public class ResumeService {
     @Autowired
     private FilterSpecificationConverter filterSpecificationConverter;
 
+    @Autowired
+    private EmploymentService employmentService;
+
     private final ResumeRepository resumeRepository;
     private final UserRepository userRepository;
     private final JobRepository jobRepository;
@@ -272,49 +275,27 @@ public class ResumeService {
 
     @Transactional
     public ResUpdateResumeDTO update(Resume resume, Resume request) {
-        if (request.getStatus() == ResumeStateEnum.APPROVED && resume.getUser() != null
-                && resume.getJob() != null && resume.getJob().getCompany() != null) {
-            Long userId = resume.getUser().getId();
-            if (userRepository.assignCompanyOnApproval(userId, resume.getJob().getCompany()) != 1) {
-                throw new IllegalArgumentException("Ứng viên đang thuộc một tiệm khác. Cần hoàn tất chuyển tiệm trước khi duyệt nhận việc.");
-            }
-            this.simpMessagingTemplate.convertAndSend("/topic/users/" + userId, "REFRESH");
+        if (resume.getStatus() == ResumeStateEnum.APPROVED && request.getStatus() != ResumeStateEnum.APPROVED) {
+            throw new IllegalArgumentException(
+                    "Hồ sơ đã được ứng viên chấp nhận (APPROVED), không thể đổi trạng thái trực tiếp.");
+        }
+        if (request.getStatus() == ResumeStateEnum.APPROVED && resume.getStatus() != ResumeStateEnum.APPROVED) {
+            throw new IllegalArgumentException(
+                    "Không thể duyệt nhận việc (APPROVED) trực tiếp. Vui lòng gửi Offer (OFFERED) để ứng viên chủ động so sánh và chấp nhận.");
         }
         resume.setStatus(request.getStatus());
-        if (request.getStatus() != ResumeStateEnum.APPROVED && request.getStatus() != ResumeStateEnum.REJECTED) {
+        if (request.getStatus() == ResumeStateEnum.OFFERED) {
+            resume.setInterviewDate(null);
+            resume.setInterviewTime(null);
+            resume.setMeetLink(null);
+            resume.setInterviewType(null);
+            if (request.getNote() != null) resume.setNote(request.getNote());
+        } else if (request.getStatus() != ResumeStateEnum.APPROVED && request.getStatus() != ResumeStateEnum.REJECTED) {
             if (request.getInterviewDate() != null) resume.setInterviewDate(request.getInterviewDate());
             if (request.getInterviewTime() != null) resume.setInterviewTime(request.getInterviewTime());
             if (request.getInterviewType() != null) resume.setInterviewType(request.getInterviewType());
             if (request.getNote() != null) resume.setNote(request.getNote());
             if (request.getMeetLink() != null) resume.setMeetLink(request.getMeetLink());
-        }
-        // Khi duyệt nhận việc chính thức (APPROVED):
-        // 1. Tự động gán nhân viên vào tiệm bánh
-        // 2. Xóa lịch phỏng vấn khỏi lịch tuần (vì đã phỏng vấn xong và trúng tuyển)
-        // 3. Tự động gửi email chúc mừng trúng tuyển cho ứng viên
-        if (resume.getStatus() == ResumeStateEnum.APPROVED) {
-            resume.setInterviewDate(null);
-            resume.setInterviewTime(null);
-            resume.setMeetLink(null);
-            resume.setInterviewType(null);
-            resume.setNote(null);
-
-            try {
-                String toEmail = resume.getEmail();
-                String candidateName = resume.getUser() != null ? resume.getUser().getName() : "Ứng viên";
-                String companyName = resume.getJob() != null && resume.getJob().getCompany() != null
-                        ? resume.getJob().getCompany().getName()
-                        : "Tiệm Bánh";
-                String jobName = resume.getJob() != null ? resume.getJob().getName() : "Vị trí làm việc";
-
-                if (toEmail != null && !toEmail.isBlank() && this.emailService != null) {
-                    System.out.println(">>> [APPROVED EMAIL] Bắt đầu gửi email chúc mừng trúng tuyển tới: " + toEmail);
-                    this.emailService.sendApprovalEmail(toEmail, candidateName, companyName, jobName);
-                }
-            } catch (Exception ex) {
-                System.err.println(">>> [APPROVED EMAIL ERROR] Lỗi khi gửi email chúc mừng: " + ex.getMessage());
-                ex.printStackTrace();
-            }
         }
 
         // Khi từ chối hồ sơ (REJECTED): Xóa lịch phỏng vấn khỏi lịch tuần & gửi email từ chối cho ứng viên
@@ -392,8 +373,12 @@ public class ResumeService {
         res.setCreatedBy(resume.getCreatedBy());
         res.setUpdatedBy(resume.getUpdatedBy());
 
-        if(resume.getJob() != null){
+        if(resume.getJob() != null && resume.getJob().getCompany() != null){
             res.setCompanyName(resume.getJob().getCompany().getName());
+        }
+
+        if (resume.getUser() != null && resume.getUser().getCompany() != null) {
+            res.setCandidateCompanyName(resume.getUser().getCompany().getName());
         }
 
         res.setUser(new ResFetchResumeDTO.UserResume(resume.getUser().getId(),resume.getUser().getName()));

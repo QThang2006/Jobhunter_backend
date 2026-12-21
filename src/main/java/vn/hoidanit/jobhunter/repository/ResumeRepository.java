@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.annotation.Transactional;
 import vn.hoidanit.jobhunter.domain.Job;
 import vn.hoidanit.jobhunter.domain.Resume;
+import vn.hoidanit.jobhunter.util.constant.ResumeStateEnum;
 
 import java.util.List;
 
@@ -15,6 +16,7 @@ public interface ResumeRepository extends JpaRepository<Resume,Long>, JpaSpecifi
     List<Resume> findByEmailAndJob(String email, Job JobId);
     List<Resume> findByJobIn(List<Job> jobs);
     List<Resume> findByUserId(Long userId);
+    List<Resume> findByUserIdAndStatus(Long userId, ResumeStateEnum status);
 
     @Modifying
     @Transactional
