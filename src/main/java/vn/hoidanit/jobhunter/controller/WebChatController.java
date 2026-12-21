@@ -20,9 +20,25 @@ public class WebChatController {
     }
 
     @GetMapping("/contacts")
-    @ApiMessage("Lấy danh sách hội thoại Messenger")
+    @ApiMessage("Lấy danh sách hộp thư Messenger")
     public ResponseEntity<List<WebChatService.ContactSummary>> getContacts() {
         return ResponseEntity.ok(webChatService.getContactsForCurrentUser());
+    }
+
+    @GetMapping("/thread")
+    @ApiMessage("Lấy lịch sử hội thoại hộp thư chung")
+    public ResponseEntity<List<WebChatMessage>> getThread(
+            @RequestParam("companyId") Long companyId,
+            @RequestParam("candidateId") Long candidateId) {
+        return ResponseEntity.ok(webChatService.getThread(companyId, candidateId));
+    }
+
+    @PutMapping("/thread/read")
+    @ApiMessage("Đánh dấu hội thoại hộp thư chung đã đọc")
+    public ResponseEntity<Map<String, Long>> markThreadRead(
+            @RequestParam("companyId") Long companyId,
+            @RequestParam("candidateId") Long candidateId) {
+        return ResponseEntity.ok(Map.of("unreadCount", webChatService.markThreadAsRead(companyId, candidateId)));
     }
 
     @GetMapping("/messages/{partnerId}")
@@ -44,7 +60,7 @@ public class WebChatController {
     }
 
     @GetMapping("/job-recruiter/{jobId}")
-    @ApiMessage("Lấy thông tin người phụ trách tuyển dụng của tin đăng")
+    @ApiMessage("Lấy hộp thư tuyển dụng của tiệm bánh theo tin đăng")
     public ResponseEntity<WebChatService.ContactSummary> getJobRecruiter(@PathVariable("jobId") Long jobId) {
         return ResponseEntity.ok(webChatService.resolveRecruiterForJob(jobId));
     }

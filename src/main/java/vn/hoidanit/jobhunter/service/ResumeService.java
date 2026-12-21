@@ -374,6 +374,7 @@ public class ResumeService {
         res.setUpdatedBy(resume.getUpdatedBy());
 
         if(resume.getJob() != null && resume.getJob().getCompany() != null){
+            res.setCompanyId(resume.getJob().getCompany().getId());
             res.setCompanyName(resume.getJob().getCompany().getName());
         }
 

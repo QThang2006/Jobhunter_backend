@@ -32,6 +32,7 @@ public class ResFetchResumeDTO {
     private String createdBy;
     private String UpdatedBy;
 
+    private Long companyId;
     private String companyName;
     private String candidateCompanyName;
     private UserResume user;

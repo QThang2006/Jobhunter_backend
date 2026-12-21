@@ -30,6 +30,13 @@ public class WebChatMessage {
     private Long jobId;
     private String jobName;
 
+    // Shared Inbox theo tiệm bánh: mỗi cặp (companyId, candidateId) là 1 hội thoại riêng 1-1
+    // Tất cả HR đang hoạt động của companyId đều cùng đọc & trả lời được mạch này.
+    private Long companyId;
+    private String companyName;
+    private Long candidateId;
+    private String senderType; // "CANDIDATE" | "BAKERY_STAFF"
+
     @Column(columnDefinition = "TEXT", nullable = false)
     private String content;
 
