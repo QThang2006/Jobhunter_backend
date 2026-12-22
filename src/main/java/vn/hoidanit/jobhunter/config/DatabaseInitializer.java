@@ -29,9 +29,6 @@ public class DatabaseInitializer implements CommandLineRunner {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private javax.sql.DataSource dataSource;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private vn.hoidanit.jobhunter.service.WebChatService webChatService;
-
     public DatabaseInitializer(
             PermissionRepository permissionRepository,
             RoleRepository roleRepository,
@@ -186,10 +183,6 @@ public class DatabaseInitializer implements CommandLineRunner {
             System.out.println(">>> SKIP INIT DATABASE ~ ALREADY HAVE DATA...");
         } else
             System.out.println(">>> END INIT DATABASE");
-
-        if (webChatService != null) {
-            webChatService.backfillLegacyMessages();
-        }
     }
 
     private void ensurePostgresResumeStatusConstraints() {

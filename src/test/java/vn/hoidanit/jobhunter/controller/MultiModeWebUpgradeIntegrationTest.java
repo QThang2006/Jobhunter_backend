@@ -199,11 +199,12 @@ class MultiModeWebUpgradeIntegrationTest {
                 .andExpect(jsonPath("$.data.result[0].name", is("Thợ Trang Trí Bánh Kem")))
                 .andExpect(jsonPath("$.data.result[0].skills", hasSize(2)));
 
-        // HR không được tự nhắn tin với chính mình
+        // HR không được tự nhắn tin vào hộp thư của chính tiệm mình
         mockMvc.perform(post("/api/v1/web-chat/send")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "receiverId", hrUser.getId(),
+                                "companyId", bakeryJob.getCompany().getId(),
+                                "candidateId", hrUser.getId(),
                                 "content", "Test self chat"
                         ))))
                 .andExpect(status().isBadRequest());
@@ -218,23 +219,26 @@ class MultiModeWebUpgradeIntegrationTest {
                 .andExpect(jsonPath("$.data.userId", is(hrUser.getId().intValue())))
                 .andExpect(jsonPath("$.data.email", is("hr.sweety@jobcake.vn")));
 
-        // Ứng viên đã nộp CV -> danh bạ tự gợi ý HR của tiệm bánh ngay cả khi chưa nhắn tin nào
+        // Ứng viên đã nộp CV -> danh bạ tự gợi ý hộp thư tiệm bánh ngay cả khi chưa nhắn tin nào
         mockMvc.perform(get("/api/v1/web-chat/contacts"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].userId", is(hrUser.getId().intValue())));
+                .andExpect(jsonPath("$.data[0].companyId", is(bakeryJob.getCompany().getId().intValue())));
 
-        // Ứng viên nhắn tin cho HR
+        // Ứng viên nhắn tin vào hộp thư tiệm bánh
         mockMvc.perform(post("/api/v1/web-chat/send")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "receiverId", hrUser.getId(),
+                                "companyId", bakeryJob.getCompany().getId(),
+                                "candidateId", candidateUser.getId(),
                                 "jobId", bakeryJob.getId(),
                                 "content", "Em muốn hỏi lịch làm việc ca sáng ạ!"
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.receiverId", is(hrUser.getId().intValue())));
 
-        mockMvc.perform(put("/api/v1/web-chat/messages/" + hrUser.getId() + "/read"))
+        mockMvc.perform(put("/api/v1/web-chat/thread/read")
+                        .param("companyId", bakeryJob.getCompany().getId().toString())
+                        .param("candidateId", candidateUser.getId().toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.unreadCount", is(0)));
     }
@@ -246,14 +250,17 @@ class MultiModeWebUpgradeIntegrationTest {
         mockMvc.perform(post("/api/v1/web-chat/send")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "receiverId", candidateUser.getId(),
+                                "companyId", bakeryJob.getCompany().getId(),
+                                "candidateId", candidateUser.getId(),
                                 "jobId", bakeryJob.getId(),
                                 "content", "Chào An, mời bạn vào phòng phỏng vấn P2P lúc 9h sáng mai nhé!"
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content", containsString("phỏng vấn P2P")));
 
-        mockMvc.perform(get("/api/v1/web-chat/messages/" + candidateUser.getId()))
+        mockMvc.perform(get("/api/v1/web-chat/thread")
+                        .param("companyId", bakeryJob.getCompany().getId().toString())
+                        .param("candidateId", candidateUser.getId().toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(1)));
 

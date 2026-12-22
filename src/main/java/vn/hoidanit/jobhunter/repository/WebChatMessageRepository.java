@@ -12,31 +12,6 @@ import java.util.List;
 @Repository
 public interface WebChatMessageRepository extends JpaRepository<WebChatMessage, Long> {
 
-    @Query("""
-            SELECT m FROM WebChatMessage m
-            WHERE (m.senderId = :userA AND m.receiverId = :userB)
-               OR (m.senderId = :userB AND m.receiverId = :userA)
-            ORDER BY m.createdAt ASC
-            """)
-    List<WebChatMessage> findConversation(@Param("userA") Long userA, @Param("userB") Long userB);
-
-    @Query("""
-            SELECT m FROM WebChatMessage m
-            WHERE m.senderId = :userId OR m.receiverId = :userId
-            ORDER BY m.createdAt DESC
-            """)
-    List<WebChatMessage> findAllInvolvingUser(@Param("userId") Long userId);
-
-    @Modifying
-    @Query("""
-            UPDATE WebChatMessage m SET m.isRead = true
-            WHERE m.senderId = :partnerId AND m.receiverId = :currentUserId AND m.isRead = false
-            """)
-    void markMessagesAsRead(@Param("currentUserId") Long currentUserId, @Param("partnerId") Long partnerId);
-
-    long countByReceiverIdAndIsReadFalse(Long receiverId);
-
-    // ===== Shared Inbox per Bakery (companyId + candidateId) =====
     List<WebChatMessage> findByCompanyIdAndCandidateIdOrderByCreatedAtAsc(Long companyId, Long candidateId);
 
     List<WebChatMessage> findByCompanyIdOrderByCreatedAtDesc(Long companyId);
@@ -44,8 +19,6 @@ public interface WebChatMessageRepository extends JpaRepository<WebChatMessage, 
     List<WebChatMessage> findByCandidateIdOrderByCreatedAtDesc(Long candidateId);
 
     List<WebChatMessage> findByCompanyIdIsNotNullOrderByCreatedAtDesc();
-
-    List<WebChatMessage> findByCompanyIdIsNull();
 
     @Modifying
     @Query("""

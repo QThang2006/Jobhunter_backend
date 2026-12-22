@@ -41,18 +41,6 @@ public class WebChatController {
         return ResponseEntity.ok(Map.of("unreadCount", webChatService.markThreadAsRead(companyId, candidateId)));
     }
 
-    @GetMapping("/messages/{partnerId}")
-    @ApiMessage("Lấy lịch sử tin nhắn hội thoại")
-    public ResponseEntity<List<WebChatMessage>> getMessages(@PathVariable("partnerId") Long partnerId) {
-        return ResponseEntity.ok(webChatService.getConversation(partnerId));
-    }
-
-    @PutMapping("/messages/{partnerId}/read")
-    @ApiMessage("Đánh dấu hội thoại đã đọc")
-    public ResponseEntity<Map<String, Long>> markRead(@PathVariable("partnerId") Long partnerId) {
-        return ResponseEntity.ok(Map.of("unreadCount", webChatService.markConversationAsRead(partnerId)));
-    }
-
     @PostMapping("/send")
     @ApiMessage("Gửi tin nhắn thành công")
     public ResponseEntity<WebChatMessage> sendMessage(@RequestBody WebChatService.SendChatRequest request) {
